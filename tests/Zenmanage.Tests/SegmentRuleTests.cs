@@ -102,6 +102,23 @@ public sealed class SegmentRuleTests
         Assert.False(Matches(condition, Context.Single("user", "a")));
     }
 
+    [Theory]
+    [InlineData("equal", "a", true)]
+    [InlineData("equal", "z", false)]
+    [InlineData("in", "a", true)]
+    [InlineData("in", "z", false)]
+    [InlineData("notequal", "a", false)]
+    [InlineData("notequal", "z", true)]
+    [InlineData("notin", "a", false)]
+    [InlineData("notin", "z", true)]
+    public void Evaluate_ContextRule_IsUnchanged(string comparer, string identifier, bool expected)
+    {
+        using var document = JsonDocument.Parse("""[{"identifier": "a", "type": "user"}]""");
+        var condition = new RuleCondition("context", comparer, document.RootElement.Clone());
+
+        Assert.Equal(expected, Matches(condition, Context.Single("user", identifier)));
+    }
+
     private bool Matches(string comparer, string values, Context context)
     {
         using var document = JsonDocument.Parse(values);
