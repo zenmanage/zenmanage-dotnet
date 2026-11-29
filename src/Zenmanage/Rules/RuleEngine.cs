@@ -104,15 +104,20 @@ public sealed class RuleEngine
         }
 
         var targets = ToContextTargets(clause.Value);
-        if (targets.Count == 0)
-        {
-            return false;
-        }
-
         var matchingTargets = targets
             .Where(target => target.Type is null || target.Type == context.Type)
             .Select(target => target.Identifier)
             .ToArray();
+
+        // A segment's values are its member list, so every one of them counts. An empty list is
+        // an empty segment, which leaves everyone outside it.
+        if (clause.Attribute is "segment" && clause.Operator is "equal" or "in" or "notequal" or "notin")
+        {
+            var matchesMembers = clause.Operator is "equal" or "in";
+            // A missing or unreadable member list isn't an empty segment: nothing matches it.
+            return IsMemberList(clause.Value, targets.Count)
+                && matchingTargets.Contains(context.Identifier, StringComparer.Ordinal) == matchesMembers;
+        }
 
         if (matchingTargets.Length == 0)
         {
@@ -122,12 +127,21 @@ public sealed class RuleEngine
         return EvaluateContextOperator(clause.Operator, context.Identifier, matchingTargets);
     }
 
+    /// <summary>Whether every entry of a segment rule's value was read as a member.</summary>
+    private static bool IsMemberList(object? value, int targetCount) => value switch
+    {
+        null => false,
+        JsonElement { ValueKind: JsonValueKind.Array } json => targetCount == json.GetArrayLength(),
+        JsonElement => targetCount == 1,
+        _ => true
+    };
+
     /// <summary>
-    /// Evaluates a context/segment operator by checking the context identifier against every
-    /// matching target and returning true if ANY target satisfies the (possibly negated) operator.
-    /// Mirrors the PHP SDK's ContextConditionEvaluator/SegmentConditionEvaluator, which evaluate
-    /// each candidate target independently (negation included) and OR the results — unlike
-    /// attribute clauses, there is no "all pairs must fail" aggregation here.
+    /// Evaluates a context operator (and any non-membership segment operator) by checking the
+    /// context identifier against every matching target and returning true if ANY target satisfies
+    /// the (possibly negated) operator. Mirrors the PHP SDK's ContextConditionEvaluator, which
+    /// evaluates each candidate target independently (negation included) and ORs the results —
+    /// unlike attribute clauses, there is no "all pairs must fail" aggregation here.
     /// </summary>
     private static bool EvaluateContextOperator(string @operator, string identifier, IReadOnlyList<string> targetIdentifiers)
     {
