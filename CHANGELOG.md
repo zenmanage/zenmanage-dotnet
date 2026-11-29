@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Zenmanage.AspNetCore 1.1.1] - 2026-11-29
+
+### Changed
+- Rebuilt against Zenmanage 1.2.1, so the `segment` rule fix in 1.2.1 reaches ASP.NET Core users. No code changes in this package.
+
+## [1.2.1] - 2026-11-29
+
 ### Fixed
 - `segment` rules with `notequal` matched members of the segment: with more than one member, every context passed. `notequal` and `notin` now match only contexts outside the segment, including when the segment is empty or has no member of the context's type. A rule whose member list is missing or can't be read matches nothing. `context` rules are unchanged.
 
