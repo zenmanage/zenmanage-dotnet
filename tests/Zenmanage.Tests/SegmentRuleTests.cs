@@ -71,13 +71,50 @@ public sealed class SegmentRuleTests
         Assert.False(Matches(comparer, Members, new Context("user")));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("7")]
+    [InlineData("[7]")]
+    [InlineData("[null]")]
+    [InlineData("""[{"identifier": "z", "type": "user"}, 7]""")]
+    public void Evaluate_Segment_WithoutAReadableMemberList_NeverMatches(string? values)
+    {
+        foreach (var comparer in new[] { "equal", "in", "notequal", "notin" })
+        {
+            using var document = values is null ? null : JsonDocument.Parse(values);
+            var condition = new RuleCondition("segment", comparer, document?.RootElement.Clone());
+
+            Assert.False(Matches(condition, Context.Single("user", "a")), comparer);
+        }
+    }
+
+    [Theory]
+    [InlineData("equal")]
+    [InlineData("in")]
+    [InlineData("notequal")]
+    [InlineData("notin")]
+    public void Evaluate_ContextRule_WithEmptyValueList_NeverMatches(string comparer)
+    {
+        using var document = JsonDocument.Parse("[]");
+        var condition = new RuleCondition("context", comparer, document.RootElement.Clone());
+
+        Assert.False(Matches(condition, Context.Single("user", "a")));
+    }
+
     private bool Matches(string comparer, string values, Context context)
     {
         using var document = JsonDocument.Parse(values);
+
+        return Matches(new RuleCondition("segment", comparer, document.RootElement.Clone()), context);
+    }
+
+    private bool Matches(RuleCondition condition, Context context)
+    {
         var rule = new Rule(
             null,
             null,
-            new RuleCondition("segment", comparer, document.RootElement.Clone()),
+            condition,
             null,
             null,
             new FlagValueData(null, new TypedValue(Boolean: true)));

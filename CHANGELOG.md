@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- `segment` rules with `notequal` matched members of the segment: with more than one member, every context passed. `notequal` and `notin` now match only contexts outside the segment, including when the segment is empty or has no member of the context's type. `context` rules are unchanged.
+- `segment` rules with `notequal` matched members of the segment: with more than one member, every context passed. `notequal` and `notin` now match only contexts outside the segment, including when the segment is empty or has no member of the context's type. A rule whose member list is missing or can't be read matches nothing. `context` rules are unchanged.
 
 ## [Zenmanage.AspNetCore 1.1.0] - 2026-11-21
 

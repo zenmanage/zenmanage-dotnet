@@ -103,7 +103,8 @@ public sealed class RuleEngine
             return false;
         }
 
-        var matchingTargets = ToContextTargets(clause.Value)
+        var targets = ToContextTargets(clause.Value);
+        var matchingTargets = targets
             .Where(target => target.Type is null || target.Type == context.Type)
             .Select(target => target.Identifier)
             .ToArray();
@@ -113,7 +114,9 @@ public sealed class RuleEngine
         if (clause.Attribute is "segment" && clause.Operator is "equal" or "in" or "notequal" or "notin")
         {
             var matchesMembers = clause.Operator is "equal" or "in";
-            return matchingTargets.Contains(context.Identifier, StringComparer.Ordinal) == matchesMembers;
+            // A missing or unreadable member list isn't an empty segment: nothing matches it.
+            return IsMemberList(clause.Value, targets.Count)
+                && matchingTargets.Contains(context.Identifier, StringComparer.Ordinal) == matchesMembers;
         }
 
         if (matchingTargets.Length == 0)
@@ -123,6 +126,15 @@ public sealed class RuleEngine
 
         return EvaluateContextOperator(clause.Operator, context.Identifier, matchingTargets);
     }
+
+    /// <summary>Whether every entry of a segment rule's value was read as a member.</summary>
+    private static bool IsMemberList(object? value, int targetCount) => value switch
+    {
+        null => false,
+        JsonElement { ValueKind: JsonValueKind.Array } json => targetCount == json.GetArrayLength(),
+        JsonElement => targetCount == 1,
+        _ => true
+    };
 
     /// <summary>
     /// Evaluates a context operator (and any non-membership segment operator) by checking the
