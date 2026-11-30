@@ -137,11 +137,10 @@ public sealed class RuleEngine
     };
 
     /// <summary>
-    /// Evaluates a context operator (and any non-membership segment operator) by checking the
-    /// context identifier against every matching target and returning true if ANY target satisfies
-    /// the (possibly negated) operator. Mirrors the PHP SDK's ContextConditionEvaluator, which
-    /// evaluates each candidate target independently (negation included) and ORs the results —
-    /// unlike attribute clauses, there is no "all pairs must fail" aggregation here.
+    /// Evaluates a context operator (and any non-membership segment operator) against every target
+    /// that applies to the context. A positive operator matches if ANY target satisfies it; a
+    /// negated one matches only if NONE does, so a listed context is never matched by
+    /// "notequal" or "notin".
     /// </summary>
     private static bool EvaluateContextOperator(string @operator, string identifier, IReadOnlyList<string> targetIdentifiers)
     {
@@ -152,15 +151,11 @@ public sealed class RuleEngine
 
         var (baseOperator, negate) = SplitNegation(@operator);
 
-        if (baseOperator is "in")
-        {
-            var isIn = targetIdentifiers.Contains(identifier);
-            return negate ? !isIn : isIn;
-        }
+        // Against a single target, "in" is the same comparison as "equal".
+        var comparison = baseOperator is "in" ? "equal" : baseOperator;
+        var anyPositiveMatch = targetIdentifiers.Any(target => MatchesSingle(comparison, identifier, target));
 
-        return negate
-            ? targetIdentifiers.Any(target => !MatchesSingle(baseOperator, identifier, target))
-            : targetIdentifiers.Any(target => MatchesSingle(baseOperator, identifier, target));
+        return negate ? !anyPositiveMatch : anyPositiveMatch;
     }
 
     private static IReadOnlyList<RuleContextTarget> ToContextTargets(object? value)

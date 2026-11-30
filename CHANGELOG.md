@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `context` rules with `notequal` and more than one target matched contexts the rule lists. `notequal` now matches only a context that is none of the targets for its type, as `notin` already does. A rule with no target of the context's type still matches nothing.
+
 ## [Zenmanage.AspNetCore 1.1.1] - 2026-11-29
 
 ### Changed
