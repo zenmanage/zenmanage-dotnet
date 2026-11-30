@@ -116,6 +116,23 @@ public sealed class RuleEngineTests
     }
 
     [Theory]
+    [InlineData("notcontains", "alice-admin", false)]
+    [InlineData("notcontains", "team-bob", false)]
+    [InlineData("notcontains", "carol", true)]
+    [InlineData("notstartswith", "alice-admin", false)]
+    [InlineData("notstartswith", "bobby", false)]
+    [InlineData("notstartswith", "carol", true)]
+    [InlineData("notendswith", "team-alice", false)]
+    [InlineData("notendswith", "team-bob", false)]
+    [InlineData("notendswith", "carol", true)]
+    public void Evaluate_ContextRule_OtherNegatedOperators_CheckEveryTarget(string comparer, string identifier, bool expected)
+    {
+        var rule = ContextRule(comparer, new("alice", "user"), new("bob", "user"));
+
+        Assert.Equal(expected, engine.Evaluate(new[] { rule }, Context.Single("user", identifier)) is not null);
+    }
+
+    [Theory]
     [InlineData("notequal")]
     [InlineData("notin")]
     public void Evaluate_NegatedContextRule_WithNoTargetOfTheContextType_NeverMatches(string comparer)
