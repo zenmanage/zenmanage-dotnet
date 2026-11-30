@@ -81,6 +81,58 @@ public sealed class RuleEngineTests
         Assert.Null(engine.Evaluate(new[] { rule }, Context.Single("organization", "user-123")));
     }
 
+    [Theory]
+    [InlineData("equal", "alice", true)]
+    [InlineData("equal", "bob", true)]
+    [InlineData("equal", "carol", false)]
+    [InlineData("in", "alice", true)]
+    [InlineData("in", "bob", true)]
+    [InlineData("in", "carol", false)]
+    [InlineData("notequal", "alice", false)]
+    [InlineData("notequal", "bob", false)]
+    [InlineData("notequal", "carol", true)]
+    [InlineData("notin", "alice", false)]
+    [InlineData("notin", "bob", false)]
+    [InlineData("notin", "carol", true)]
+    public void Evaluate_ContextRule_ComparesAgainstEveryTarget(string comparer, string identifier, bool expected)
+    {
+        var rule = ContextRule(comparer, new("alice", "user"), new("bob", "user"));
+
+        Assert.Equal(expected, engine.Evaluate(new[] { rule }, Context.Single("user", identifier)) is not null);
+    }
+
+    [Theory]
+    [InlineData("user", "alice", false)]
+    [InlineData("user", "everyone", false)]
+    [InlineData("user", "acme", true)]
+    [InlineData("organization", "acme", false)]
+    [InlineData("organization", "everyone", false)]
+    [InlineData("organization", "alice", true)]
+    public void Evaluate_ContextRule_NotEqual_ExcludesOnlyTargetsThatApplyToTheContextType(string type, string identifier, bool expected)
+    {
+        var rule = ContextRule("notequal", new("alice", "user"), new("acme", "organization"), new("everyone"));
+
+        Assert.Equal(expected, engine.Evaluate(new[] { rule }, Context.Single(type, identifier)) is not null);
+    }
+
+    [Theory]
+    [InlineData("notequal")]
+    [InlineData("notin")]
+    public void Evaluate_NegatedContextRule_WithNoTargetOfTheContextType_NeverMatches(string comparer)
+    {
+        var rule = ContextRule(comparer, new("alice", "user"), new("bob", "user"));
+
+        Assert.Null(engine.Evaluate(new[] { rule }, Context.Single("organization", "carol")));
+    }
+
+    private static Rule ContextRule(string comparer, params RuleContextTarget[] targets) => new(
+        null,
+        null,
+        new RuleCondition("context", comparer, targets),
+        null,
+        null,
+        new FlagValueData(null, new TypedValue(Boolean: true)));
+
     [Fact]
     public void Evaluate_MultipleClauses_UsesAndLogic()
     {
