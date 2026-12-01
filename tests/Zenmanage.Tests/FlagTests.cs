@@ -13,20 +13,105 @@ public sealed class FlagTests
         Assert.True(flag.IsEnabled());
     }
 
-    [Fact]
-    public void AsString_ConvertsNonStringValues()
+    [Theory]
+    [InlineData("control")]
+    [InlineData("")]
+    [InlineData("false")]
+    [InlineData("42")]
+    public void AsString_ReturnsTheValue_ForStringFlag(string value)
     {
-        var flag = new Flag("1", FlagType.Number, "test", "Test", TestData.NumberTarget(42));
+        var flag = new Flag("1", FlagType.String, "test", "Test", TestData.StringTarget(value));
 
-        Assert.Equal("42", flag.AsString());
+        Assert.Equal(value, flag.AsString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AsString_ReturnsEmptyString_ForBooleanFlag(bool value)
+    {
+        var flag = new Flag("1", FlagType.Boolean, "test", "Test", TestData.BooleanTarget(value));
+
+        Assert.Equal(string.Empty, flag.AsString());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(42)]
+    [InlineData(1500)]
+    public void AsString_ReturnsEmptyString_ForNumberFlag(double value)
+    {
+        var flag = new Flag("1", FlagType.Number, "test", "Test", TestData.NumberTarget(value));
+
+        Assert.Equal(string.Empty, flag.AsString());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3.14)]
+    [InlineData(1500)]
+    public void AsNumber_ReturnsTheValue_ForNumberFlag(double value)
+    {
+        var flag = new Flag("1", FlagType.Number, "test", "Test", TestData.NumberTarget(value));
+
+        Assert.Equal(value, flag.AsNumber());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AsNumber_ReturnsZero_ForBooleanFlag(bool value)
+    {
+        var flag = new Flag("1", FlagType.Boolean, "test", "Test", TestData.BooleanTarget(value));
+
+        Assert.Equal(0, flag.AsNumber());
+    }
+
+    [Theory]
+    [InlineData("42")]
+    [InlineData("3.14")]
+    [InlineData("control")]
+    [InlineData("")]
+    public void AsNumber_ReturnsZero_ForStringFlag_EvenWhenNumeric(string value)
+    {
+        var flag = new Flag("1", FlagType.String, "test", "Test", TestData.StringTarget(value));
+
+        Assert.Equal(0, flag.AsNumber());
     }
 
     [Fact]
-    public void AsNumber_ParsesStringValues()
+    public void AsString_ReturnsEmptyString_WhenTargetValueDoesNotMatchDeclaredType()
     {
-        var flag = new Flag("1", FlagType.String, "test", "Test", TestData.StringTarget("3.14"));
+        var booleanFlag = new Flag("1", FlagType.Boolean, "test", "Test", TestData.StringTarget("leaked"));
+        var numberFlag = new Flag("1", FlagType.Number, "test", "Test", TestData.StringTarget("leaked"));
+        var jsonFlag = new Flag("1", FlagType.Json, "test", "Test", TestData.StringTarget("leaked"));
 
-        Assert.Equal(3.14, flag.AsNumber(), 3);
+        Assert.Equal(string.Empty, booleanFlag.AsString());
+        Assert.Equal(string.Empty, numberFlag.AsString());
+        Assert.Equal(string.Empty, jsonFlag.AsString());
+    }
+
+    [Fact]
+    public void AsNumber_ReturnsZero_WhenTargetValueDoesNotMatchDeclaredType()
+    {
+        var booleanFlag = new Flag("1", FlagType.Boolean, "test", "Test", TestData.NumberTarget(42));
+        var stringFlag = new Flag("1", FlagType.String, "test", "Test", TestData.NumberTarget(42));
+        var jsonFlag = new Flag("1", FlagType.Json, "test", "Test", TestData.NumberTarget(42));
+
+        Assert.Equal(0, booleanFlag.AsNumber());
+        Assert.Equal(0, stringFlag.AsNumber());
+        Assert.Equal(0, jsonFlag.AsNumber());
+    }
+
+    [Theory]
+    [InlineData("[1,2,3]")]
+    [InlineData("""{"a":1}""")]
+    public void AsString_AndAsNumber_ReturnZeroValues_ForJsonFlag(string rawJson)
+    {
+        var flag = new Flag("1", FlagType.Json, "test", "Test", TestData.JsonTarget(rawJson));
+
+        Assert.Equal(string.Empty, flag.AsString());
+        Assert.Equal(0, flag.AsNumber());
     }
 
     [Fact]

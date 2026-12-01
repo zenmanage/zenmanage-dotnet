@@ -158,14 +158,18 @@ A flag's type is one of `Boolean`, `String`, `Number`, or `Json`. Each has a mat
 
 **`AsJson()`** returns the decoded value as a `System.Text.Json.JsonElement`, covering both JSON objects and JSON arrays.
 
-**Calling the "wrong" accessor for a flag's type never throws** — it returns a safe zero value for that type instead of attempting a lossy conversion:
+**Calling the "wrong" accessor for a flag's type never throws.** Each accessor recognizes only its own type and returns a safe zero value for every other one. It never converts between types:
 
-| Called on → Flag type ↓ | `AsBool()` | `AsString()` | `AsNumber()` | `AsJson()` |
-|---|---|---|---|---|
-| `Boolean` | the bool | `"true"`/`"false"` | `1`/`0` | empty array |
-| `String` | `true` if non-empty | the string | parsed number, or `0` | empty array |
-| `Number` | `true` if non-zero | the number as a string | the number | empty array |
-| `Json` | `false` | `""` | `0` | the decoded value |
+| Called on → Flag type ↓ | `AsBool()` | `AsString()` | `AsNumber()` | `AsJson()` | `IsEnabled()` |
+|---|---|---|---|---|---|
+| `Boolean` | the bool | `""` | `0` | empty array | the bool |
+| `String` | `true` | the string | `0` | empty array | `false` |
+| `Number` | `true` | `""` | the number | empty array | `false` |
+| `Json` | `true` | `""` | `0` | the decoded value | `false` |
+
+A string flag set to `"42"` gives `AsNumber()` `0`, and a number flag set to `1500` gives `AsString()` `""`.
+
+`AsBool()` returns `true` for every non-boolean type, whatever the value: a number flag set to `0`, a string flag set to `""` and a string flag set to `"false"` are all `true`. To ask whether a boolean flag is on, use `IsEnabled()`. It returns `false` for every non-boolean flag.
 
 A `Json` flag whose decoded value isn't itself an object or array (a bare JSON scalar such as `5` or `"x"`, which the API allows but which real flags won't normally use) makes `AsJson()` return an empty array too — the same safe-zero-value fallback as calling it on a non-json flag, rather than wrapping the scalar or throwing.
 

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** `AsString()` and `AsNumber()` no longer convert between flag types. They return a value only for their own type: `AsString()` for a `String` flag and `AsNumber()` for a `Number` flag. Every other type now returns `""` from `AsString()` and `0` from `AsNumber()`. This is the cross-SDK coercion contract; the .NET SDK was the outlier. It needs a major version.
+  - `AsString()` on a boolean flag returned `"true"` or `"false"`. It now returns `""`.
+  - `AsString()` on a number flag returned the number as text. It now returns `""`.
+  - `AsNumber()` on a boolean flag returned `1` or `0`. It now returns `0`.
+  - `AsNumber()` on a string flag parsed the string, so `"42"` gave `42`. It now returns `0`.
+  - To migrate, call the accessor that matches the flag's type, or use `IsEnabled()` for a boolean flag. Code that read a number flag with `AsString()`, or a numeric string flag with `AsNumber()`, must change the flag type or parse the value itself.
+- The README coercion table now matches the code: `AsBool()` is `true` for every non-boolean flag, including `Json`, and the table shows `IsEnabled()`.
+
 ### Fixed
 - `context` rules with `notequal` and more than one target matched contexts the rule lists. `notequal` now matches only a context that is none of the targets for its type, as `notin` already does. A rule with no target of the context's type still matches nothing.
 
