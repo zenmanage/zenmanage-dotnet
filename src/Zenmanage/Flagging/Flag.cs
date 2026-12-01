@@ -65,49 +65,21 @@ public sealed class Flag
         return false;
     }
 
+    /// <summary>
+    /// Gets the flag value as a string. Per the cross-SDK coercion contract, only a
+    /// string flag returns its value; every other type returns <c>""</c> instead of a
+    /// converted value.
+    /// </summary>
     public string AsString()
-    {
-        var value = GetTypedValue();
+        => GetTypedValue().String ?? string.Empty;
 
-        if (value.String is not null)
-        {
-            return value.String;
-        }
-
-        if (value.Boolean is not null)
-        {
-            return value.Boolean.Value ? "true" : "false";
-        }
-
-        if (value.Number is not null)
-        {
-            return value.Number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        return string.Empty;
-    }
-
+    /// <summary>
+    /// Gets the flag value as a number. Per the cross-SDK coercion contract, only a
+    /// number flag returns its value; every other type returns <c>0</c> instead of a
+    /// converted value, including a string flag holding a numeric string.
+    /// </summary>
     public double AsNumber()
-    {
-        var value = GetTypedValue();
-
-        if (value.Number is not null)
-        {
-            return value.Number.Value;
-        }
-
-        if (value.String is not null && double.TryParse(value.String, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
-        {
-            return parsed;
-        }
-
-        if (value.Boolean is not null)
-        {
-            return value.Boolean.Value ? 1 : 0;
-        }
-
-        return 0;
-    }
+        => GetTypedValue().Number ?? 0;
 
     /// <summary>
     /// Gets the flag value as decoded JSON. Both JSON objects and JSON arrays are

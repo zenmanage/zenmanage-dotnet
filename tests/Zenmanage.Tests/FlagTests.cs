@@ -13,20 +13,70 @@ public sealed class FlagTests
         Assert.True(flag.IsEnabled());
     }
 
-    [Fact]
-    public void AsString_ConvertsNonStringValues()
+    [Theory]
+    [InlineData("control")]
+    [InlineData("")]
+    [InlineData("false")]
+    [InlineData("42")]
+    public void AsString_ReturnsTheValue_ForStringFlag(string value)
     {
-        var flag = new Flag("1", FlagType.Number, "test", "Test", TestData.NumberTarget(42));
+        var flag = new Flag("1", FlagType.String, "test", "Test", TestData.StringTarget(value));
 
-        Assert.Equal("42", flag.AsString());
+        Assert.Equal(value, flag.AsString());
     }
 
-    [Fact]
-    public void AsNumber_ParsesStringValues()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AsString_ReturnsEmptyString_ForBooleanFlag(bool value)
     {
-        var flag = new Flag("1", FlagType.String, "test", "Test", TestData.StringTarget("3.14"));
+        var flag = new Flag("1", FlagType.Boolean, "test", "Test", TestData.BooleanTarget(value));
 
-        Assert.Equal(3.14, flag.AsNumber(), 3);
+        Assert.Equal(string.Empty, flag.AsString());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(42)]
+    [InlineData(1500)]
+    public void AsString_ReturnsEmptyString_ForNumberFlag(double value)
+    {
+        var flag = new Flag("1", FlagType.Number, "test", "Test", TestData.NumberTarget(value));
+
+        Assert.Equal(string.Empty, flag.AsString());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3.14)]
+    [InlineData(1500)]
+    public void AsNumber_ReturnsTheValue_ForNumberFlag(double value)
+    {
+        var flag = new Flag("1", FlagType.Number, "test", "Test", TestData.NumberTarget(value));
+
+        Assert.Equal(value, flag.AsNumber());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AsNumber_ReturnsZero_ForBooleanFlag(bool value)
+    {
+        var flag = new Flag("1", FlagType.Boolean, "test", "Test", TestData.BooleanTarget(value));
+
+        Assert.Equal(0, flag.AsNumber());
+    }
+
+    [Theory]
+    [InlineData("42")]
+    [InlineData("3.14")]
+    [InlineData("control")]
+    [InlineData("")]
+    public void AsNumber_ReturnsZero_ForStringFlag_EvenWhenNumeric(string value)
+    {
+        var flag = new Flag("1", FlagType.String, "test", "Test", TestData.StringTarget(value));
+
+        Assert.Equal(0, flag.AsNumber());
     }
 
     [Fact]

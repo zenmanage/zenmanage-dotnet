@@ -84,7 +84,7 @@ public class ExampleController : ControllerBase
         {
             flagKey    = flag.Key,
             isEnabled  = flag.IsEnabled(),
-            value      = flag.AsString(),
+            value      = flag.GetValue(),
         });
     }
 }
@@ -101,6 +101,6 @@ app.MapGet("/feature-check", async (IFlagManager flags) =>
     {
         flagKey   = flag.Key,
         isEnabled = flag.IsEnabled(),
-        value     = flag.AsString(),
+        value     = flag.GetValue(),
     });
 });
