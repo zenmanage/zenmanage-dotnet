@@ -80,6 +80,41 @@ public sealed class FlagTests
     }
 
     [Fact]
+    public void AsString_ReturnsEmptyString_WhenTargetValueDoesNotMatchDeclaredType()
+    {
+        var booleanFlag = new Flag("1", FlagType.Boolean, "test", "Test", TestData.StringTarget("leaked"));
+        var numberFlag = new Flag("1", FlagType.Number, "test", "Test", TestData.StringTarget("leaked"));
+        var jsonFlag = new Flag("1", FlagType.Json, "test", "Test", TestData.StringTarget("leaked"));
+
+        Assert.Equal(string.Empty, booleanFlag.AsString());
+        Assert.Equal(string.Empty, numberFlag.AsString());
+        Assert.Equal(string.Empty, jsonFlag.AsString());
+    }
+
+    [Fact]
+    public void AsNumber_ReturnsZero_WhenTargetValueDoesNotMatchDeclaredType()
+    {
+        var booleanFlag = new Flag("1", FlagType.Boolean, "test", "Test", TestData.NumberTarget(42));
+        var stringFlag = new Flag("1", FlagType.String, "test", "Test", TestData.NumberTarget(42));
+        var jsonFlag = new Flag("1", FlagType.Json, "test", "Test", TestData.NumberTarget(42));
+
+        Assert.Equal(0, booleanFlag.AsNumber());
+        Assert.Equal(0, stringFlag.AsNumber());
+        Assert.Equal(0, jsonFlag.AsNumber());
+    }
+
+    [Theory]
+    [InlineData("[1,2,3]")]
+    [InlineData("""{"a":1}""")]
+    public void AsString_AndAsNumber_ReturnZeroValues_ForJsonFlag(string rawJson)
+    {
+        var flag = new Flag("1", FlagType.Json, "test", "Test", TestData.JsonTarget(rawJson));
+
+        Assert.Equal(string.Empty, flag.AsString());
+        Assert.Equal(0, flag.AsNumber());
+    }
+
+    [Fact]
     public void GetValue_ReturnsUnderlyingValue()
     {
         var flag = new Flag("1", FlagType.String, "test", "Test", TestData.StringTarget("hello"));

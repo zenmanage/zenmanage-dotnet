@@ -71,7 +71,7 @@ public sealed class Flag
     /// converted value.
     /// </summary>
     public string AsString()
-        => GetTypedValue().String ?? string.Empty;
+        => Type == FlagType.String ? GetTypedValue().String ?? string.Empty : string.Empty;
 
     /// <summary>
     /// Gets the flag value as a number. Per the cross-SDK coercion contract, only a
@@ -79,7 +79,7 @@ public sealed class Flag
     /// converted value, including a string flag holding a numeric string.
     /// </summary>
     public double AsNumber()
-        => GetTypedValue().Number ?? 0;
+        => Type == FlagType.Number ? GetTypedValue().Number ?? 0 : 0;
 
     /// <summary>
     /// Gets the flag value as decoded JSON. Both JSON objects and JSON arrays are
