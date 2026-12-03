@@ -29,6 +29,12 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      # The runner also has newer SDKs, and dotnet picks the newest without a global.json.
+      - name: Pin the build to .NET 8 SDK
+        run: |
+          echo '{"sdk":{"version":"8.0.100","rollForward":"latestFeature"}}' > global.json
+          dotnet --version
+
       - name: Restore
         run: dotnet restore Zenmanage.sln
 

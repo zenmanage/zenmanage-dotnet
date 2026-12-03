@@ -201,6 +201,8 @@ Supported environment variables:
 
 ## Running Tests
 
+Building the source needs the .NET 8 SDK or later.
+
 ```bash
 dotnet restore
 dotnet test --collect:"XPlat Code Coverage"
