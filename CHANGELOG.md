@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `context` rules with `notequal` and more than one target matched contexts the rule lists. `notequal` now matches only a context that is none of the targets for its type, as `notin` already does. A rule with no target of the context's type still matches nothing.
 - The source builds with the .NET 8 SDK again. The `Microsoft.SourceLink.GitHub` build-time dependency is removed from both packages, because the .NET SDK has Source Link built in.
+- Apps that target .NET 8 no longer get "doesn't support net8.0" build warnings. `Zenmanage` now needs `Microsoft.Extensions.Logging.Abstractions` 8.0.3 or later, instead of 11.0.0 or later.
 
 ## [Zenmanage.AspNetCore 1.1.1] - 2026-11-29
 
