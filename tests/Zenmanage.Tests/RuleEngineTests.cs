@@ -135,11 +135,11 @@ public sealed class RuleEngineTests
     [Theory]
     [InlineData("notequal")]
     [InlineData("notin")]
-    public void Evaluate_NegatedContextRule_WithNoTargetOfTheContextType_NeverMatches(string comparer)
+    public void Evaluate_NegatedContextRule_WithNoTargetOfTheContextType_Matches(string comparer)
     {
         var rule = ContextRule(comparer, new("alice", "user"), new("bob", "user"));
 
-        Assert.Null(engine.Evaluate(new[] { rule }, Context.Single("organization", "carol")));
+        Assert.NotNull(engine.Evaluate(new[] { rule }, Context.Single("organization", "carol")));
     }
 
     private static Rule ContextRule(string comparer, params RuleContextTarget[] targets) => new(
@@ -274,12 +274,12 @@ public sealed class RuleEngineTests
     }
 
     [Fact]
-    public void Evaluate_NotIn_TrueWhenAtLeastOneAttributeValueIsOutsideList()
+    public void Evaluate_NotIn_FalseWhenAnyAttributeValueIsInList()
     {
         var rule = TestData.Rule("tags", "notin", new[] { "alpha" }, true);
         var context = new Context("user").AddAttribute(new ContextAttribute("tags", new[] { "alpha", "beta" }));
 
-        Assert.NotNull(engine.Evaluate(new[] { rule }, context));
+        Assert.Null(engine.Evaluate(new[] { rule }, context));
     }
 
     [Fact]

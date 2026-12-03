@@ -17,7 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The README coercion table now matches the code: `AsBool()` is `true` for every non-boolean flag, including `Json`, and the table shows `IsEnabled()`.
 
 ### Fixed
-- `context` rules with `notequal` and more than one target matched contexts the rule lists. `notequal` now matches only a context that is none of the targets for its type, as `notin` already does. A rule with no target of the context's type still matches nothing.
+- `context` rules with `notequal` and more than one target matched contexts the rule lists. `notequal` now matches only a context that is none of the targets for its type, as `notin` already does.
+- Negated targeting rules are now the exact opposite of their positive form. This changes which contexts some rules match:
+  - Attribute `notin` matched when any value of the attribute was outside the list. It now matches only when no value is in the list, which includes an attribute that is present with no values.
+  - `context` rules with `notequal` or `notin` did not match a context whose type none of the targets applies to, such as an organization when only users are listed. They now match it.
+  - `context` and `segment` rules no longer match a context whose identifier is an empty string. A context without an identifier matches no `context` or `segment` rule.
+- A `context` or `segment` rule with a target that can't be read, such as one with no `identifier`, no longer throws during evaluation. A `context` rule skips that target. A `segment` rule with an unreadable member matches nothing. A `segment` rule built in code with a value that is not a member list also matches nothing, where `notequal` and `notin` used to match.
 - The source builds with the .NET 8 SDK again. The `Microsoft.SourceLink.GitHub` build-time dependency is removed from both packages, because the .NET SDK has Source Link built in.
 - Apps that target .NET 8 no longer get "doesn't support net8.0" build warnings. `Zenmanage` now needs `Microsoft.Extensions.Logging.Abstractions` 8.0.3 or later, instead of 11.0.0 or later.
 
