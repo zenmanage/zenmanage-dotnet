@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  publish-nuget:
-    name: Publish NuGet Package
+  build:
+    name: Build NuGet Packages
     runs-on: ubuntu-latest
 
     steps:
@@ -47,9 +47,33 @@ jobs:
           name: packages
           path: artifacts/*
 
+  # A separate job, so restored dependencies and tests never run with permission to publish.
+  publish-nuget:
+    name: Publish NuGet Package
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # NuGet trusted publishing
+
+    steps:
+      - name: Download Package Artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: artifacts
+
+      # Trades the job's GitHub OIDC token for an API key that lasts an hour. nuget.org needs a
+      # trusted publishing policy for this repository and workflow file, and the NUGET_USER
+      # repository variable names the nuget.org profile that created the policy.
+      - name: Log in to NuGet (trusted publishing)
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+
       - name: Push to NuGet
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
           dotnet nuget push "artifacts/*.nupkg" \
             --api-key "$NUGET_API_KEY" \
@@ -58,7 +82,7 @@ jobs:
 
       - name: Push Symbols to NuGet
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
           dotnet nuget push "artifacts/*.snupkg" \
             --api-key "$NUGET_API_KEY" \
