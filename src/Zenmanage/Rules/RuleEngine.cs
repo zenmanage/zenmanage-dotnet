@@ -69,36 +69,25 @@ public sealed class RuleEngine
 
     /// <summary>
     /// Evaluates a non-null/not-null attribute operator against every (attribute value, clause
-    /// value) combination. Mirrors the PHP SDK's AttributeConditionEvaluator:
-    /// - "in"/"not_in" treat <paramref name="clauseValues"/> as a single list and, for a given
-    ///   attribute value, ask whether it is (or is not) a member of that list; the overall result
-    ///   is true if ANY attribute value satisfies that per-value check.
-    /// - Every other negated operator (not_equal, not_contains, ...) is true only if NO
-    ///   (attribute value, clause value) pair satisfies the positive comparison — i.e. negation is
-    ///   applied to the aggregate match, not to each pair independently.
+    /// value) combination. "in" is the same comparison as "equal". A positive operator is true if
+    /// ANY pair satisfies it; its negation ("notin", "notequal", ...) is true only if NO pair does.
     /// </summary>
     private static bool EvaluateAttributeOperator(string @operator, IReadOnlyList<string> attributeValues, IReadOnlyList<string> clauseValues)
     {
         var (baseOperator, negate) = SplitNegation(@operator);
 
-        if (baseOperator is "in")
-        {
-            var isIn = attributeValues.Any(clauseValues.Contains);
-            return negate ? attributeValues.Any(value => !clauseValues.Contains(value)) : isIn;
-        }
-
         if (clauseValues.Count == 0)
         {
-            return false;
+            // There is nothing to compare, so only "notin" matches, and only for an attribute with a value.
+            return negate && baseOperator is "in" && attributeValues.Count > 0;
         }
 
-        var anyPositiveMatch = attributeValues.Any(value => clauseValues.Any(clauseValue => MatchesSingle(baseOperator, value, clauseValue)));
-        return negate ? !anyPositiveMatch : anyPositiveMatch;
+        return EvaluatePositiveOrNegated(baseOperator, negate, attributeValues, clauseValues);
     }
 
     private bool EvaluateContextClause(RuleCondition clause, Context context)
     {
-        if (context.Identifier is null)
+        if (string.IsNullOrEmpty(context.Identifier))
         {
             return false;
         }
@@ -109,51 +98,54 @@ public sealed class RuleEngine
             .Select(target => target.Identifier)
             .ToArray();
 
-        // A segment's values are its member list, so every one of them counts. An empty list is
-        // an empty segment, which leaves everyone outside it.
-        if (clause.Attribute is "segment" && clause.Operator is "equal" or "in" or "notequal" or "notin")
+        // A segment's values are its member list, and a missing or unreadable one matches
+        // nothing, whatever the operator.
+        if (clause.Attribute is "segment" && !IsMemberList(clause.Value))
         {
-            var matchesMembers = clause.Operator is "equal" or "in";
-            // A missing or unreadable member list isn't an empty segment: nothing matches it.
-            return IsMemberList(clause.Value, targets.Count)
-                && matchingTargets.Contains(context.Identifier, StringComparer.Ordinal) == matchesMembers;
+            return false;
         }
 
+        if (clause.Operator is "equal" or "in" or "notequal" or "notin")
+        {
+            // An empty member list is an empty segment, which leaves everyone outside it. A
+            // context rule with no targets matches nothing.
+            var hasTargets = clause.Attribute is "segment" || targets.Count > 0;
+            var matchesListed = clause.Operator is "equal" or "in";
+
+            // The negated operator is the exact opposite, including when no target applies to
+            // the context's type.
+            return hasTargets
+                && matchingTargets.Contains(context.Identifier, StringComparer.Ordinal) == matchesListed;
+        }
+
+        // Every other operator needs a target that applies to the context.
         if (matchingTargets.Length == 0)
         {
             return false;
         }
 
-        return EvaluateContextOperator(clause.Operator, context.Identifier, matchingTargets);
+        var (baseOperator, negate) = SplitNegation(clause.Operator);
+        return EvaluatePositiveOrNegated(baseOperator, negate, new[] { context.Identifier }, matchingTargets);
     }
 
-    /// <summary>Whether every entry of a segment rule's value was read as a member.</summary>
-    private static bool IsMemberList(object? value, int targetCount) => value switch
+    /// <summary>Whether every entry of a segment rule's value can be read as a member.</summary>
+    private static bool IsMemberList(object? value) => value switch
     {
-        null => false,
-        JsonElement { ValueKind: JsonValueKind.Array } json => targetCount == json.GetArrayLength(),
-        JsonElement => targetCount == 1,
-        _ => true
+        JsonElement { ValueKind: JsonValueKind.Array } json => json.EnumerateArray().All(IsMember),
+        JsonElement json => IsMember(json),
+        RuleContextTarget or string or IEnumerable<RuleContextTarget> or IEnumerable<string> => true,
+        _ => false
     };
 
-    /// <summary>
-    /// Evaluates a context operator (and any non-membership segment operator) against every target
-    /// that applies to the context. A positive operator matches if ANY target satisfies it; a
-    /// negated one matches only if NONE does, so a listed context is never matched by
-    /// "notequal" or "notin".
-    /// </summary>
-    private static bool EvaluateContextOperator(string @operator, string identifier, IReadOnlyList<string> targetIdentifiers)
+    // A nested array isn't a member, whatever it holds.
+    private static bool IsMember(JsonElement json)
+        => json.ValueKind != JsonValueKind.Array && ParseContextTargets(json).Count == 1;
+
+    private static bool EvaluatePositiveOrNegated(string baseOperator, bool negate, IReadOnlyList<string> actualValues, IReadOnlyList<string> expectedValues)
     {
-        if (targetIdentifiers.Count == 0)
-        {
-            return false;
-        }
-
-        var (baseOperator, negate) = SplitNegation(@operator);
-
-        // Against a single target, "in" is the same comparison as "equal".
+        // Against a single value, "in" is the same comparison as "equal".
         var comparison = baseOperator is "in" ? "equal" : baseOperator;
-        var anyPositiveMatch = targetIdentifiers.Any(target => MatchesSingle(comparison, identifier, target));
+        var anyPositiveMatch = actualValues.Any(actual => expectedValues.Any(expected => MatchesSingle(comparison, actual, expected)));
 
         return negate ? !anyPositiveMatch : anyPositiveMatch;
     }
@@ -227,14 +219,23 @@ public sealed class RuleEngine
 
         if (json.ValueKind == JsonValueKind.Object)
         {
-            var identifier = json.GetProperty("identifier").GetString();
+            if (!json.TryGetProperty("identifier", out var identifier) || identifier.ValueKind != JsonValueKind.String)
+            {
+                return Array.Empty<RuleContextTarget>();
+            }
+
             string? type = null;
             if (json.TryGetProperty("type", out var typeProperty) && typeProperty.ValueKind != JsonValueKind.Null)
             {
+                if (typeProperty.ValueKind != JsonValueKind.String)
+                {
+                    return Array.Empty<RuleContextTarget>();
+                }
+
                 type = typeProperty.GetString();
             }
 
-            return identifier is null ? Array.Empty<RuleContextTarget>() : new[] { new RuleContextTarget(identifier, type) };
+            return new[] { new RuleContextTarget(identifier.GetString()!, type) };
         }
 
         if (json.ValueKind != JsonValueKind.Array)
@@ -273,7 +274,7 @@ public sealed class RuleEngine
             ? (@operator["not".Length..], true)
             : (@operator, false);
 
-    /// <summary>Evaluates one positive (non-negated, non-list) operator against a single value pair.</summary>
+    /// <summary>Evaluates one positive (non-negated) operator against a single value pair.</summary>
     private static bool MatchesSingle(string baseOperator, string actual, string expected) => baseOperator switch
     {
         "equal" => actual == expected,
