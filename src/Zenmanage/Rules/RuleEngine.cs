@@ -98,14 +98,18 @@ public sealed class RuleEngine
             .Select(target => target.Identifier)
             .ToArray();
 
+        // A segment's values are its member list, and a missing or unreadable one matches
+        // nothing, whatever the operator.
+        if (clause.Attribute is "segment" && !IsMemberList(clause.Value))
+        {
+            return false;
+        }
+
         if (clause.Operator is "equal" or "in" or "notequal" or "notin")
         {
-            // A segment's values are its member list: an empty one is an empty segment, which
-            // leaves everyone outside it, but a missing or unreadable one matches nothing. A
+            // An empty member list is an empty segment, which leaves everyone outside it. A
             // context rule with no targets matches nothing.
-            var hasTargets = clause.Attribute is "segment"
-                ? IsMemberList(clause.Value, targets.Count)
-                : targets.Count > 0;
+            var hasTargets = clause.Attribute is "segment" || targets.Count > 0;
             var matchesListed = clause.Operator is "equal" or "in";
 
             // The negated operator is the exact opposite, including when no target applies to
@@ -124,14 +128,18 @@ public sealed class RuleEngine
         return EvaluatePositiveOrNegated(baseOperator, negate, new[] { context.Identifier }, matchingTargets);
     }
 
-    /// <summary>Whether every entry of a segment rule's value was read as a member.</summary>
-    private static bool IsMemberList(object? value, int targetCount) => value switch
+    /// <summary>Whether every entry of a segment rule's value can be read as a member.</summary>
+    private static bool IsMemberList(object? value) => value switch
     {
-        JsonElement { ValueKind: JsonValueKind.Array } json => targetCount == json.GetArrayLength(),
-        JsonElement => targetCount == 1,
+        JsonElement { ValueKind: JsonValueKind.Array } json => json.EnumerateArray().All(IsMember),
+        JsonElement json => IsMember(json),
         RuleContextTarget or string or IEnumerable<RuleContextTarget> or IEnumerable<string> => true,
         _ => false
     };
+
+    // A nested array isn't a member, whatever it holds.
+    private static bool IsMember(JsonElement json)
+        => json.ValueKind != JsonValueKind.Array && ParseContextTargets(json).Count == 1;
 
     private static bool EvaluatePositiveOrNegated(string baseOperator, bool negate, IReadOnlyList<string> actualValues, IReadOnlyList<string> expectedValues)
     {

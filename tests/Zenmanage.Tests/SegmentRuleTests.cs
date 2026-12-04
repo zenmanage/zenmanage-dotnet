@@ -62,6 +62,20 @@ public sealed class SegmentRuleTests
     }
 
     [Theory]
+    [InlineData("""[["a", "b"], 7]""")]
+    [InlineData("""[[], "a"]""")]
+    [InlineData("""[{"identifier": "a"}, {}]""")]
+    [InlineData("""["a", null]""")]
+    public void Evaluate_Segment_WithAnyUnreadableMember_NeverMatches(string members)
+    {
+        foreach (var comparer in new[] { "equal", "in", "notequal", "notin", "contains", "notcontains", "startswith" })
+        {
+            Assert.False(Matches(comparer, members, Context.Single("user", "a")), comparer);
+            Assert.False(Matches(comparer, members, Context.Single("user", "z")), comparer);
+        }
+    }
+
+    [Theory]
     [InlineData("equal")]
     [InlineData("in")]
     [InlineData("notequal")]
