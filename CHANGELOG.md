@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Zenmanage.AspNetCore 2.0.0] - 2026-12-04
+
+### Changed
+- **Breaking:** rebuilt against Zenmanage 2.0.0. `Flag.AsString()` and `Flag.AsNumber()` no longer convert between flag types, and the client runtime mode is gone, so setting up the SDK with a client (`cli_`) or mobile (`mob_`) key now throws a `ConfigurationException`. See the Zenmanage 2.0.0 entry for the migration steps. This also brings its targeting rule fixes, which change which contexts some negated rules match. No code changes in this package.
+
+## [2.0.0] - 2026-12-04
+
 ### Changed
 - **Breaking:** `AsString()` and `AsNumber()` no longer convert between flag types. They return a value only for their own type: `AsString()` for a `String` flag and `AsNumber()` for a `Number` flag. Every other type now returns `""` from `AsString()` and `0` from `AsNumber()`. This is the cross-SDK coercion contract; the .NET SDK was the outlier. It needs a major version.
   - `AsString()` on a boolean flag returned `"true"` or `"false"`. It now returns `""`.
