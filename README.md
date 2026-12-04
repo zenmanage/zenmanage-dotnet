@@ -24,11 +24,12 @@ dotnet add package Zenmanage
 
 ## Key Compatibility
 
-- Supported in server runtime mode: server keys prefixed with `srv_`
-- Supported in client runtime mode: client keys prefixed with `cli_`
-- Not supported: mobile keys prefixed with `mob_`
+This SDK is for server applications.
 
-By default, `ConfigBuilder` validates for a server runtime. If you need client-key validation, call `WithRuntimeEnvironment(RuntimeEnvironment.Client)` explicitly.
+- Supported: server keys prefixed with `srv_`
+- Not supported: client keys prefixed with `cli_` and mobile keys prefixed with `mob_`. Setting up the SDK with either one throws a `ConfigurationException`.
+
+Don't ship a server key in an app that runs on your users' devices, such as a Blazor WebAssembly, .NET MAUI or desktop app. Anyone who has the app can extract it.
 
 ## Get Started
 

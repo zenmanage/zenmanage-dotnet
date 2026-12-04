@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Zenmanage.Caching;
+using Zenmanage.Exceptions;
 using Zenmanage.Flagging;
 
 namespace Zenmanage.Tests;
@@ -12,6 +13,24 @@ public sealed class ZenmanageTests
         var sdk = new global::Zenmanage.Zenmanage(ConfigBuilder.Create().WithEnvironmentToken("srv_test").Build());
 
         Assert.IsAssignableFrom<IFlagManager>(sdk.Flags());
+    }
+
+    [Theory]
+    [InlineData("cli_test", "client key provided (cli_)")]
+    [InlineData("mob_test", "mobile key provided (mob_)")]
+    public void Constructor_RejectsClientAndMobileKeys_FromADirectlyCreatedConfig(string token, string expected)
+    {
+        var httpClientRequested = false;
+        var config = new Config(token, HttpClientFactory: () =>
+        {
+            httpClientRequested = true;
+            return new HttpClient();
+        });
+
+        var exception = Assert.Throws<ConfigurationException>(() => new global::Zenmanage.Zenmanage(config));
+
+        Assert.Contains(expected, exception.Message, StringComparison.Ordinal);
+        Assert.False(httpClientRequested);
     }
 
     [Fact]
