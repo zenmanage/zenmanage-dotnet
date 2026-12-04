@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - To migrate, call the accessor that matches the flag's type, or use `IsEnabled()` for a boolean flag. Code that read a number flag with `AsString()`, or a numeric string flag with `AsNumber()`, must change the flag type or parse the value itself.
 - The README coercion table now matches the code: `AsBool()` is `true` for every non-boolean flag, including `Json`, and the table shows `IsEnabled()`.
 
+### Removed
+- **Breaking:** the client runtime mode is gone, including the `RuntimeEnvironment` enum, `ConfigBuilder.WithRuntimeEnvironment()` and the `Config.RuntimeEnvironment` property. It never worked: the Zenmanage API accepts only server keys from the .NET SDK, so an app set up with a client key couldn't load its rules.
+  - To migrate, delete the `WithRuntimeEnvironment()` call and use a server key (`srv_...`) in a server application.
+  - `ConfigBuilder.Build()` and `new Zenmanage(config)` now throw a `ConfigurationException` for a client (`cli_`) or mobile (`mob_`) key, so a wrong key fails at setup.
+  - Code that creates a `Config` with positional arguments must drop the runtime environment argument.
+
 ### Fixed
 - `context` rules with `notequal` and more than one target matched contexts the rule lists. `notequal` now matches only a context that is none of the targets for its type, as `notin` already does.
 - Negated targeting rules are now the exact opposite of their positive form. This changes which contexts some rules match:

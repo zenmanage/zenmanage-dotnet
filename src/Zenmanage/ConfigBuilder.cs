@@ -23,7 +23,6 @@ public sealed class ConfigBuilder
     private ILogger logger = NullLogger.Instance;
     private IZenmanageCache? customCache;
     private Func<HttpClient>? httpClientFactory;
-    private RuntimeEnvironment runtimeEnvironment = RuntimeEnvironment.Server;
     private string? clientAgent;
 
     private ConfigBuilder()
@@ -145,12 +144,6 @@ public sealed class ConfigBuilder
         return this;
     }
 
-    public ConfigBuilder WithRuntimeEnvironment(RuntimeEnvironment runtime)
-    {
-        runtimeEnvironment = runtime;
-        return this;
-    }
-
     public ConfigBuilder WithClientAgent(string agent)
     {
         clientAgent = agent;
@@ -167,7 +160,7 @@ public sealed class ConfigBuilder
             throw new ConfigurationException("Environment token is required");
         }
 
-        ValidateEnvironmentToken(environmentToken, runtimeEnvironment);
+        ValidateEnvironmentToken(environmentToken);
 
         if (cacheBackend == CacheBackend.Filesystem && customCache is null && string.IsNullOrWhiteSpace(cacheDirectory))
         {
@@ -189,66 +182,37 @@ public sealed class ConfigBuilder
             Logger: logger,
             CustomCache: customCache,
             HttpClientFactory: httpClientFactory,
-            RuntimeEnvironment: runtimeEnvironment,
             ClientAgent: clientAgent);
     }
 
-    private static void ValidateEnvironmentToken(string token, RuntimeEnvironment runtime)
+    /// <summary>
+    /// Throws for a client or mobile key. The API accepts only server keys from this SDK, so
+    /// either one would fail every rules fetch.
+    /// </summary>
+    internal static void RejectUnsupportedKeyType(string? token)
     {
-        var keyType = DetectKeyType(token);
-
-        if (keyType == KeyType.Unknown)
+        if (token?.StartsWith(ClientKeyPrefix, StringComparison.Ordinal) == true)
         {
-            throw new ConfigurationException(
-                $"Invalid environment token format. Expected one of: {ServerKeyPrefix}, {ClientKeyPrefix}, or {MobileKeyPrefix}.");
+            throw UnsupportedKeyType("client", ClientKeyPrefix);
         }
 
-        if (runtime == RuntimeEnvironment.Server && keyType != KeyType.Server)
+        if (token?.StartsWith(MobileKeyPrefix, StringComparison.Ordinal) == true)
         {
-            throw new ConfigurationException(
-                $"Invalid environment token for server runtime: {DescribeKeyType(keyType)} provided. Use a server key ({ServerKeyPrefix}...).");
-        }
-
-        if (runtime == RuntimeEnvironment.Client && keyType != KeyType.Client)
-        {
-            throw new ConfigurationException(
-                $"Invalid environment token for client runtime: {DescribeKeyType(keyType)} provided. Use a client key ({ClientKeyPrefix}...).");
+            throw UnsupportedKeyType("mobile", MobileKeyPrefix);
         }
     }
 
-    private static KeyType DetectKeyType(string token)
+    private static void ValidateEnvironmentToken(string token)
     {
-        if (token.StartsWith(ServerKeyPrefix, StringComparison.Ordinal))
-        {
-            return KeyType.Server;
-        }
+        RejectUnsupportedKeyType(token);
 
-        if (token.StartsWith(ClientKeyPrefix, StringComparison.Ordinal))
+        if (!token.StartsWith(ServerKeyPrefix, StringComparison.Ordinal))
         {
-            return KeyType.Client;
+            throw new ConfigurationException(
+                $"Invalid environment token format. Expected a server key ({ServerKeyPrefix}...).");
         }
-
-        if (token.StartsWith(MobileKeyPrefix, StringComparison.Ordinal))
-        {
-            return KeyType.Mobile;
-        }
-
-        return KeyType.Unknown;
     }
 
-    private static string DescribeKeyType(KeyType keyType) => keyType switch
-    {
-        KeyType.Server => "server key",
-        KeyType.Client => "client key",
-        KeyType.Mobile => "mobile key",
-        _ => "unknown key"
-    };
-
-    private enum KeyType
-    {
-        Unknown,
-        Server,
-        Client,
-        Mobile
-    }
+    private static ConfigurationException UnsupportedKeyType(string keyType, string prefix)
+        => new($"Unsupported key type for the .NET SDK: {keyType} key provided ({prefix}). Use a server key ({ServerKeyPrefix}...).");
 }

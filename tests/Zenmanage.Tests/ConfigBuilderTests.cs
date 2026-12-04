@@ -27,7 +27,6 @@ public sealed class ConfigBuilderTests
         Assert.Equal(CacheBackend.Memory, config.CacheBackend);
         Assert.True(config.EnableUsageReporting);
         Assert.Equal("https://api.zenmanage.com", config.ApiEndpoint);
-        Assert.Equal(RuntimeEnvironment.Server, config.RuntimeEnvironment);
         Assert.NotNull(config.Logger);
     }
 
@@ -43,25 +42,30 @@ public sealed class ConfigBuilderTests
         Assert.Equal("Cache directory is required for filesystem cache", exception.Message);
     }
 
-    [Fact]
-    public void Build_RejectsClientKey_ForServerRuntime()
+    [Theory]
+    [InlineData("cli_test_123", "client key provided (cli_)")]
+    [InlineData("mob_test_123", "mobile key provided (mob_)")]
+    public void Build_RejectsClientAndMobileKeys(string token, string expected)
     {
-        var builder = ConfigBuilder.Create().WithEnvironmentToken("cli_test_123");
+        var builder = ConfigBuilder.Create().WithEnvironmentToken(token);
 
         var exception = Assert.Throws<ConfigurationException>(() => builder.Build());
 
-        Assert.Contains("Invalid environment token for server runtime", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(expected, exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Use a server key (srv_...)", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, exception.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Build_AcceptsClientKey_ForClientRuntime()
+    [Theory]
+    [InlineData("test_123")]
+    [InlineData("SRV_test_123")]
+    public void Build_RejectsUnknownKeyFormat(string token)
     {
-        var config = ConfigBuilder.Create()
-            .WithEnvironmentToken("cli_test_123")
-            .WithRuntimeEnvironment(RuntimeEnvironment.Client)
-            .Build();
+        var builder = ConfigBuilder.Create().WithEnvironmentToken(token);
 
-        Assert.Equal("cli_test_123", config.EnvironmentToken);
+        var exception = Assert.Throws<ConfigurationException>(() => builder.Build());
+
+        Assert.Equal("Invalid environment token format. Expected a server key (srv_...).", exception.Message);
     }
 
     [Fact]

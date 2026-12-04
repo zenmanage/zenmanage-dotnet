@@ -16,5 +16,4 @@ public sealed record Config(
     ILogger? Logger = null,
     IZenmanageCache? CustomCache = null,
     Func<HttpClient>? HttpClientFactory = null,
-    RuntimeEnvironment RuntimeEnvironment = RuntimeEnvironment.Server,
     string? ClientAgent = null);
