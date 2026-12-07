@@ -196,9 +196,9 @@ public class ApiClient : IDisposable
     }
 
     // Request paths are relative to the base address, so it needs a trailing slash to keep a path
-    // on the endpoint, such as a proxy prefix.
+    // on the endpoint, such as a proxy prefix. A query or fragment means nothing on a base address.
     private static Uri BaseAddressFor(string apiEndpoint)
-        => new(new Uri(apiEndpoint, UriKind.Absolute).AbsoluteUri.TrimEnd('/') + "/");
+        => new(new Uri(apiEndpoint, UriKind.Absolute).GetLeftPart(UriPartial.Path).TrimEnd('/') + "/");
 
     private static bool ShouldSendContext(Context context)
         => !(context.Type == "anonymous"

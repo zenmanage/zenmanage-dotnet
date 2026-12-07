@@ -217,6 +217,8 @@ public sealed class ApiClientTests
         { "https://host/prefix", "https://host/prefix" },
         { "https://host/prefix/", "https://host/prefix" },
         { "https://host/gateway/zenmanage", "https://host/gateway/zenmanage" },
+        { "https://host/prefix?x=1", "https://host/prefix" },
+        { "https://host/prefix#section", "https://host/prefix" },
     };
 
     [Theory]
