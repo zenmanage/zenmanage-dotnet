@@ -13,7 +13,6 @@ namespace Zenmanage.Api;
 public class ApiClient : IDisposable
 {
     private const string RulesPath = "v1/flag-json";
-    private const string ApiKeyHeader = "X-ZEN-API-KEY";
     private const int MaxRetries = 3;
     private const int RetryDelayMilliseconds = 100;
 
@@ -205,7 +204,7 @@ public class ApiClient : IDisposable
     private HttpRequestMessage CreateApiRequest(HttpMethod method, string path)
     {
         var request = new HttpRequestMessage(method, path);
-        request.Headers.Add(ApiKeyHeader, environmentToken);
+        request.Headers.Add("X-ZEN-API-KEY", environmentToken);
         return request;
     }
 
