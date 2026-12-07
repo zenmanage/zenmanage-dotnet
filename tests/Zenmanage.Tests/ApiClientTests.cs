@@ -209,6 +209,35 @@ public sealed class ApiClientTests
         Assert.Equal("{\"myCamelCaseFlag\":true}", request.Headers.GetValues("X-ZEN-DEFAULT-VALUE").Single());
     }
 
+    [Fact]
+    public async Task ApiKey_IsSentToTheApi_AndNotToTheCdn()
+    {
+        var handler = new TestHttpMessageHandler(request => request.RequestUri!.Host == "cdn.example.com"
+            ? TestHttpMessageHandler.Json("""
+                {"version":"2026-02-24","flags":[]}
+                """)
+            : TestHttpMessageHandler.Json("""
+                {"data":{"cdn":"https://cdn.example.com","path":"/flags.json"}}
+                """));
+        var client = new ApiClient("srv_test", "https://api.example.com", NullLogger.Instance, true, new HttpClient(handler));
+
+        await client.GetRulesAsync();
+        await client.ReportUsageAsync("new-ui", null);
+
+        var (metadata, rules, usage) = (handler.Requests[0], handler.Requests[1], handler.Requests[2]);
+        Assert.Equal("srv_test", metadata.Headers.GetValues("X-ZEN-API-KEY").Single());
+        Assert.Equal("srv_test", usage.Headers.GetValues("X-ZEN-API-KEY").Single());
+        Assert.Equal("cdn.example.com", rules.RequestUri!.Host);
+        Assert.False(rules.Headers.Contains("X-ZEN-API-KEY"));
+        Assert.Equal(metadata.Headers.GetValues("X-ZEN-CLIENT-AGENT"), rules.Headers.GetValues("X-ZEN-CLIENT-AGENT"));
+    }
+
+    [Fact]
+    public void Constructor_Throws_ForAKeyThatCannotBeSentAsAHeader()
+    {
+        Assert.Throws<FormatException>(() => new ApiClient("srv_test\n", "https://api.example.com", NullLogger.Instance));
+    }
+
     public static TheoryData<string, string> ApiEndpoints => new()
     {
         { "https://api.example.com", "https://api.example.com" },

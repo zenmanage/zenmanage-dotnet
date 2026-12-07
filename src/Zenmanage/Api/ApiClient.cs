@@ -13,6 +13,7 @@ namespace Zenmanage.Api;
 public class ApiClient : IDisposable
 {
     private const string RulesPath = "v1/flag-json";
+    private const string ApiKeyHeader = "X-ZEN-API-KEY";
     private const int MaxRetries = 3;
     private const int RetryDelayMilliseconds = 100;
 
@@ -24,6 +25,7 @@ public class ApiClient : IDisposable
     private readonly bool ownsHttpClient;
     private readonly ILogger logger;
     private readonly bool enableUsageReporting;
+    private readonly string environmentToken;
     public ApiClient(
         string environmentToken,
         string apiEndpoint,
@@ -34,12 +36,15 @@ public class ApiClient : IDisposable
     {
         this.logger = logger;
         this.enableUsageReporting = enableUsageReporting;
+        this.environmentToken = environmentToken;
         ownsHttpClient = httpClient is null;
         this.httpClient = httpClient ?? new HttpClient();
         this.httpClient.BaseAddress = BaseAddressFor(apiEndpoint);
         this.httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        this.httpClient.DefaultRequestHeaders.Add("X-ZEN-API-KEY", environmentToken);
         this.httpClient.DefaultRequestHeaders.Add("X-ZEN-CLIENT-AGENT", $"{clientAgent ?? SdkInfo.ClientAgent}/{SdkInfo.Version}");
+
+        // Fails here, at setup, for a key that can't be sent as a header.
+        CreateApiRequest(HttpMethod.Get, RulesPath).Dispose();
     }
 
     /// <summary>
@@ -124,7 +129,7 @@ public class ApiClient : IDisposable
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/flags/{Uri.EscapeDataString(key)}/usage");
+                using var request = CreateApiRequest(HttpMethod.Post, $"v1/flags/{Uri.EscapeDataString(key)}/usage");
 
                 if (context is not null && ShouldSendContext(context))
                 {
@@ -171,7 +176,7 @@ public class ApiClient : IDisposable
 
     private async Task<string> GetCdnRulesUrlAsync(CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, RulesPath);
+        using var request = CreateApiRequest(HttpMethod.Get, RulesPath);
         using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -193,6 +198,15 @@ public class ApiClient : IDisposable
         }
 
         return metadata.Data.Cdn + metadata.Data.Path;
+    }
+
+    // The key is set per request, not as a default header, because the same HttpClient downloads
+    // the rules file from the CDN, which has no use for it.
+    private HttpRequestMessage CreateApiRequest(HttpMethod method, string path)
+    {
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.Add(ApiKeyHeader, environmentToken);
+        return request;
     }
 
     // Request paths are relative to the base address, so it needs a trailing slash to keep a path
