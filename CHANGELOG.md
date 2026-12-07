@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- The API key is no longer sent when the rules file is downloaded from the CDN. Only requests to the API carry it. It is also no longer added to the `DefaultRequestHeaders` of an `HttpClient` you supply.
+
+### Fixed
+- A path on a custom API endpoint is no longer dropped. With the endpoint set to `http://host/prefix`, rules and usage requests now go to `http://host/prefix/v1/...` instead of `http://host/v1/...`, with or without a trailing slash. If your endpoint has a path the SDK was ignoring, remove it or make sure that path serves the API before upgrading.
+
 ## [Zenmanage.AspNetCore 2.0.0] - 2026-12-04
 
 ### Changed
