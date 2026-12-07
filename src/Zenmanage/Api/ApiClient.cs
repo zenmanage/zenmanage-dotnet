@@ -12,7 +12,7 @@ namespace Zenmanage.Api;
 /// </summary>
 public class ApiClient : IDisposable
 {
-    private const string RulesPath = "/v1/flag-json";
+    private const string RulesPath = "v1/flag-json";
     private const int MaxRetries = 3;
     private const int RetryDelayMilliseconds = 100;
 
@@ -36,7 +36,7 @@ public class ApiClient : IDisposable
         this.enableUsageReporting = enableUsageReporting;
         ownsHttpClient = httpClient is null;
         this.httpClient = httpClient ?? new HttpClient();
-        this.httpClient.BaseAddress = new Uri(apiEndpoint, UriKind.Absolute);
+        this.httpClient.BaseAddress = BaseAddressFor(apiEndpoint);
         this.httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         this.httpClient.DefaultRequestHeaders.Add("X-ZEN-API-KEY", environmentToken);
         this.httpClient.DefaultRequestHeaders.Add("X-ZEN-CLIENT-AGENT", $"{clientAgent ?? SdkInfo.ClientAgent}/{SdkInfo.Version}");
@@ -124,7 +124,7 @@ public class ApiClient : IDisposable
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Post, $"/v1/flags/{Uri.EscapeDataString(key)}/usage");
+                using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/flags/{Uri.EscapeDataString(key)}/usage");
 
                 if (context is not null && ShouldSendContext(context))
                 {
@@ -194,6 +194,11 @@ public class ApiClient : IDisposable
 
         return metadata.Data.Cdn + metadata.Data.Path;
     }
+
+    // Request paths are relative to the base address, so it needs a trailing slash to keep a path
+    // on the endpoint, such as a proxy prefix.
+    private static Uri BaseAddressFor(string apiEndpoint)
+        => new(new Uri(apiEndpoint, UriKind.Absolute).AbsoluteUri.TrimEnd('/') + "/");
 
     private static bool ShouldSendContext(Context context)
         => !(context.Type == "anonymous"

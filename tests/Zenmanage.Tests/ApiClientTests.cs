@@ -208,4 +208,47 @@ public sealed class ApiClientTests
         var request = Assert.Single(handler.Requests);
         Assert.Equal("{\"myCamelCaseFlag\":true}", request.Headers.GetValues("X-ZEN-DEFAULT-VALUE").Single());
     }
+
+    public static TheoryData<string, string> ApiEndpoints => new()
+    {
+        { "https://api.example.com", "https://api.example.com" },
+        { "https://api.example.com/", "https://api.example.com" },
+        { "http://127.0.0.1:8080", "http://127.0.0.1:8080" },
+        { "http://host/prefix", "http://host/prefix" },
+        { "http://host/prefix/", "http://host/prefix" },
+        { "http://host/gateway/zenmanage", "http://host/gateway/zenmanage" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ApiEndpoints))]
+    public async Task GetRulesAsync_KeepsEndpointPath(string apiEndpoint, string prefix)
+    {
+        var handler = new TestHttpMessageHandler(request => request.RequestUri!.Host == "cdn.example.com"
+            ? TestHttpMessageHandler.Json("""
+                {"version":"2026-02-24","flags":[]}
+                """)
+            : TestHttpMessageHandler.Json("""
+                {"data":{"cdn":"https://cdn.example.com","path":"/flags.json"}}
+                """));
+        var client = new ApiClient("srv_test", apiEndpoint, NullLogger.Instance, true, new HttpClient(handler));
+
+        await client.GetRulesAsync();
+
+        Assert.Equal(
+            new[] { $"{prefix}/v1/flag-json", "https://cdn.example.com/flags.json" },
+            handler.Requests.Select(request => request.RequestUri!.AbsoluteUri));
+    }
+
+    [Theory]
+    [MemberData(nameof(ApiEndpoints))]
+    public async Task ReportUsageAsync_KeepsEndpointPath(string apiEndpoint, string prefix)
+    {
+        var handler = new TestHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.Accepted));
+        var client = new ApiClient("srv_test", apiEndpoint, NullLogger.Instance, true, new HttpClient(handler));
+
+        await client.ReportUsageAsync("flag/key", null);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal($"{prefix}/v1/flags/flag%2Fkey/usage", request.RequestUri!.AbsoluteUri);
+    }
 }
