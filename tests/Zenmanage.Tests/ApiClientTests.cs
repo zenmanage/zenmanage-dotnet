@@ -213,10 +213,10 @@ public sealed class ApiClientTests
     {
         { "https://api.example.com", "https://api.example.com" },
         { "https://api.example.com/", "https://api.example.com" },
-        { "http://127.0.0.1:8080", "http://127.0.0.1:8080" },
-        { "http://host/prefix", "http://host/prefix" },
-        { "http://host/prefix/", "http://host/prefix" },
-        { "http://host/gateway/zenmanage", "http://host/gateway/zenmanage" },
+        { "https://127.0.0.1:8080", "https://127.0.0.1:8080" },
+        { "https://host/prefix", "https://host/prefix" },
+        { "https://host/prefix/", "https://host/prefix" },
+        { "https://host/gateway/zenmanage", "https://host/gateway/zenmanage" },
     };
 
     [Theory]
