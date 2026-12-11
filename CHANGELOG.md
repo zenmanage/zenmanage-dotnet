@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Zenmanage.AspNetCore 2.0.1] - 2026-12-11
+
+### Changed
+- Rebuilt against Zenmanage 2.0.1, so it picks up the fixes below. There is no change to this package's own code.
+
+## [2.0.1] - 2026-12-11
+
 ### Security
 - The API key is no longer sent when the rules file is downloaded from the CDN. Only requests to the API carry it. It is also no longer added to the `DefaultRequestHeaders` of an `HttpClient` you supply.
 

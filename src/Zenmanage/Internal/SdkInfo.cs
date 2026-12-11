@@ -4,7 +4,7 @@ namespace Zenmanage.Internal;
 
 internal static class SdkInfo
 {
-    private const string FallbackVersion = "2.0.0";
+    private const string FallbackVersion = "2.0.1";
 
     public const string ClientAgent = "zenmanage-dotnet";
 
