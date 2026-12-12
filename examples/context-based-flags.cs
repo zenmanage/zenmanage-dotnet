@@ -1,7 +1,7 @@
 using Zenmanage;
 using Zenmanage.Contexting;
 
-var zenmanage = new Zenmanage.Zenmanage(
+using var zenmanage = new Zenmanage.Zenmanage(
     ConfigBuilder.Create()
         .WithEnvironmentToken("srv_your_server_key_here")
         .Build());

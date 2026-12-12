@@ -36,7 +36,7 @@ Don't ship a server key in an app that runs on your users' devices, such as a Bl
 ```csharp
 using Zenmanage;
 
-var zenmanage = new Zenmanage.Zenmanage(
+using var zenmanage = new Zenmanage.Zenmanage(
     ConfigBuilder.Create()
         .WithEnvironmentToken("srv_your_server_key_here")
         .Build());
@@ -199,6 +199,20 @@ Supported environment variables:
 - `ZENMANAGE_CACHE_DIR`
 - `ZENMANAGE_ENABLE_USAGE_REPORTING`
 - `ZENMANAGE_API_ENDPOINT`
+
+## Usage Reporting
+
+Each `SingleAsync()` call reports that the flag was used. The report is sent in the background, so it never delays or fails an evaluation, and each attempt is limited to 5 seconds.
+
+Dispose the client when your application is done with it. `Dispose()` waits up to 10 seconds for reports still being sent:
+
+```csharp
+using var zenmanage = new Zenmanage.Zenmanage(config);
+```
+
+A program that exits without disposing the client waits up to 5 seconds for them. A process that is killed loses them. Up to 10,000 reports can be waiting at once, and any more are dropped.
+
+Turn reporting off with `WithUsageReporting(false)`.
 
 ## Running Tests
 

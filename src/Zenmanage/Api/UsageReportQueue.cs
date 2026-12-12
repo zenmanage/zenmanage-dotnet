@@ -1,0 +1,123 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+
+namespace Zenmanage.Api;
+
+/// <summary>
+/// Keeps track of the usage reports being sent in the background, so no evaluation waits for one
+/// and they can still be waited for when the client is disposed or the process exits.
+/// </summary>
+internal sealed class UsageReportQueue
+{
+    private static readonly TimeSpan ExitTimeout = TimeSpan.FromSeconds(5);
+
+    // The queues with something left to send, each as the task that ends once it is sent. It holds
+    // no queue, so a client with nothing to send isn't kept alive.
+    private static readonly ConcurrentDictionary<Task, byte> Unfinished = new();
+
+    private readonly object gate = new();
+    private readonly CancellationTokenSource abandoned = new();
+    private readonly ILogger logger;
+    private TaskCompletionSource drained = new();
+    private int unsent;
+    private bool closed;
+
+    // One handler for every client: with one each, they would wait one after another.
+    static UsageReportQueue() => AppDomain.CurrentDomain.ProcessExit += (_, _) => WaitAtExit();
+
+    public UsageReportQueue(ILogger logger) => this.logger = logger;
+
+    /// <summary>
+    /// The most reports waiting or being sent. One more is dropped, so a stalled API can't use up
+    /// the application's memory.
+    /// </summary>
+    internal int Capacity { get; set; } = 10_000;
+
+    /// <summary>
+    /// Waits for the reports of every client, 5 seconds in all. A program that exits without
+    /// disposing its clients would otherwise lose its last reports.
+    /// </summary>
+    internal static void WaitAtExit() => Task.WaitAll(Unfinished.Keys.ToArray(), ExitTimeout);
+
+    /// <summary>
+    /// Starts <paramref name="send"/> and returns without waiting for it. It runs on the calling
+    /// thread up to its first await.
+    /// </summary>
+    public void Add(string key, Func<CancellationToken, Task> send)
+    {
+        lock (gate)
+        {
+            if (closed || unsent >= Capacity)
+            {
+                logger.LogDebug("Dropped the usage report for {Key}", key);
+                return;
+            }
+
+            if (unsent++ == 0)
+            {
+                drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Unfinished.TryAdd(drained.Task, 0);
+            }
+        }
+
+        _ = SendAsync(key, send);
+    }
+
+    /// <summary>
+    /// Takes no more reports and waits up to <paramref name="timeout"/> for those already queued.
+    /// Any still unsent after that are abandoned.
+    /// </summary>
+    public void Close(TimeSpan timeout)
+    {
+        lock (gate)
+        {
+            closed = true;
+        }
+
+        if (!Wait(timeout))
+        {
+            logger.LogWarning("Gave up on unsent usage reports after {Seconds} seconds", timeout.TotalSeconds);
+            abandoned.Cancel();
+        }
+    }
+
+    private bool Wait(TimeSpan timeout)
+    {
+        Task sent;
+        lock (gate)
+        {
+            if (unsent == 0)
+            {
+                return true;
+            }
+
+            sent = drained.Task;
+        }
+
+        return sent.Wait(timeout);
+    }
+
+    private async Task SendAsync(string key, Func<CancellationToken, Task> send)
+    {
+        try
+        {
+            await send(abandoned.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            // A report must never fail the evaluation that caused it.
+            logger.LogDebug(exception, "Failed to report flag usage for {Key}", key);
+        }
+        finally
+        {
+            lock (gate)
+            {
+                if (--unsent == 0)
+                {
+                    Unfinished.TryRemove(drained.Task, out _);
+                    drained.SetResult();
+                }
+            }
+        }
+    }
+}

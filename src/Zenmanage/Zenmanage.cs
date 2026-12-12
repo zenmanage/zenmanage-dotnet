@@ -36,6 +36,9 @@ public sealed class Zenmanage : IZenmanageClient
     /// </summary>
     public IFlagManager Flags() => flagManager;
 
+    /// <summary>
+    /// Waits up to 10 seconds for usage reports still being sent, then releases the client.
+    /// </summary>
     public void Dispose() => apiClient.Dispose();
 
     private static IZenmanageCache CreateCache(Config config)

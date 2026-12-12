@@ -15,6 +15,7 @@ public class ApiClient : IDisposable
     private const string RulesPath = "v1/flag-json";
     private const int MaxRetries = 3;
     private const int RetryDelayMilliseconds = 100;
+    private const int MaxConcurrentUsageReports = 8;
 
     // Deliberately not Serialization.JsonOptions: that config sets DictionaryKeyPolicy to
     // snake_case, which would mangle the flag key used as the dictionary key below.
@@ -25,6 +26,8 @@ public class ApiClient : IDisposable
     private readonly ILogger logger;
     private readonly bool enableUsageReporting;
     private readonly string environmentToken;
+    private readonly SemaphoreSlim usageSlots = new(MaxConcurrentUsageReports);
+
     public ApiClient(
         string environmentToken,
         string apiEndpoint,
@@ -36,6 +39,7 @@ public class ApiClient : IDisposable
         this.logger = logger;
         this.enableUsageReporting = enableUsageReporting;
         this.environmentToken = environmentToken;
+        PendingReports = new UsageReportQueue(logger);
         ownsHttpClient = httpClient is null;
         this.httpClient = httpClient ?? new HttpClient();
         this.httpClient.BaseAddress = BaseAddressFor(apiEndpoint);
@@ -46,13 +50,24 @@ public class ApiClient : IDisposable
         CreateApiRequest(HttpMethod.Get, RulesPath).Dispose();
     }
 
+    /// <summary>How long one attempt to send a usage report may take.</summary>
+    internal TimeSpan UsageTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long <see cref="Dispose"/> waits for the usage reports not sent yet.</summary>
+    internal TimeSpan FlushTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    internal UsageReportQueue PendingReports { get; }
+
     /// <summary>
-    /// Disposes the underlying <see cref="HttpClient"/>, but only when this instance created it
-    /// itself (no external client or factory was supplied) — an externally-supplied client
-    /// remains the caller's responsibility to dispose.
+    /// Waits up to 10 seconds for usage reports still being sent, then disposes the underlying
+    /// <see cref="HttpClient"/>, but only when this instance created it itself (no external client
+    /// or factory was supplied) — an externally-supplied client remains the caller's responsibility
+    /// to dispose.
     /// </summary>
     public void Dispose()
     {
+        PendingReports.Close(FlushTimeout);
+
         if (ownsHttpClient)
         {
             httpClient.Dispose();
@@ -115,7 +130,7 @@ public class ApiClient : IDisposable
     /// <summary>
     /// Reports flag usage, retrying transient failures with exponential backoff. Errors are
     /// swallowed after the final attempt because usage reporting is non-critical and should
-    /// never break the caller's application.
+    /// never break the caller's application. Each attempt is limited to 5 seconds.
     /// </summary>
     public virtual async Task ReportUsageAsync(string key, Context? context, object? defaultValue = null, CancellationToken cancellationToken = default)
     {
@@ -124,31 +139,61 @@ public class ApiClient : IDisposable
             return;
         }
 
+        // Both headers are encoded before the first await, so they hold what the caller had at the
+        // time of the call, however long the report waits to be sent.
+        var contextHeader = context is not null && ShouldSendContext(context)
+            ? JsonSerializer.Serialize(context.ToData(), Serialization.JsonOptions)
+            : null;
+        var defaultValueHeader = EncodeDefaultValue(key, defaultValue);
+
+        // Leaves the caller's thread, so a report sent in the background costs the caller no more.
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+
+        await usageSlots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await SendUsageReportAsync(key, contextHeader, defaultValueHeader, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            usageSlots.Release();
+        }
+    }
+
+    /// <summary>Reports flag usage in the background. Returns at once and never throws.</summary>
+    internal void QueueUsageReport(string key, Context? context, object? defaultValue)
+    {
+        if (enableUsageReporting)
+        {
+            PendingReports.Add(key, abandoned => ReportUsageAsync(key, context, defaultValue, abandoned));
+        }
+    }
+
+    private async Task SendUsageReportAsync(string key, string? contextHeader, string? defaultValueHeader, CancellationToken cancellationToken)
+    {
         for (var attempt = 0; attempt < MaxRetries; attempt++)
         {
             try
             {
                 using var request = CreateApiRequest(HttpMethod.Post, $"v1/flags/{Uri.EscapeDataString(key)}/usage");
 
-                if (context is not null && ShouldSendContext(context))
+                if (contextHeader is not null)
                 {
-                    request.Headers.Add("X-ZEN-CONTEXT", JsonSerializer.Serialize(context.ToData(), Serialization.JsonOptions));
+                    request.Headers.Add("X-ZEN-CONTEXT", contextHeader);
                 }
 
-                if (defaultValue is not null)
+                if (defaultValueHeader is not null)
                 {
-                    try
-                    {
-                        var payload = new Dictionary<string, object?> { [key] = defaultValue };
-                        request.Headers.Add("X-ZEN-DEFAULT-VALUE", JsonSerializer.Serialize(payload, DefaultValueHeaderOptions));
-                    }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
-                    {
-                        logger.LogDebug(exception, "Failed to encode usage default value for {Key}", key);
-                    }
+                    request.Headers.Add("X-ZEN-DEFAULT-VALUE", defaultValueHeader);
                 }
 
-                using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                // A token for this attempt, not HttpClient.Timeout, which the rules requests share and
+                // which is the caller's to set on a client they supply. It also covers the resends the
+                // HTTP handler makes by itself.
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(UsageTimeout);
+
+                using var response = await httpClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     throw new HttpRequestException($"Usage report failed with status {(int)response.StatusCode}");
@@ -156,7 +201,9 @@ public class ApiClient : IDisposable
 
                 return;
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            // A timed-out attempt is an OperationCanceledException too, so only the caller's own
+            // cancellation is let through.
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
                 var nextAttempt = attempt + 1;
                 if (nextAttempt < MaxRetries)
@@ -170,6 +217,25 @@ public class ApiClient : IDisposable
                     logger.LogWarning(exception, "Failed to report flag usage for {Key} after {MaxRetries} attempts", key, MaxRetries);
                 }
             }
+        }
+    }
+
+    private string? EncodeDefaultValue(string key, object? defaultValue)
+    {
+        if (defaultValue is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var payload = new Dictionary<string, object?> { [key] = defaultValue };
+            return JsonSerializer.Serialize(payload, DefaultValueHeaderOptions);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogDebug(exception, "Failed to encode usage default value for {Key}", key);
+            return null;
         }
     }
 

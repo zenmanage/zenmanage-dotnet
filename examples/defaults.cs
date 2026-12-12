@@ -6,7 +6,7 @@ var defaults = new DefaultsCollection()
     .Add("api-version", "v2")
     .Add("max-items", 100);
 
-var zenmanage = new Zenmanage.Zenmanage(
+using var zenmanage = new Zenmanage.Zenmanage(
     ConfigBuilder.Create()
         .WithEnvironmentToken("srv_your_server_key_here")
         .Build());
