@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Zenmanage.AspNetCore 2.0.2] - 2026-12-12
+
+### Changed
+- Rebuilt against Zenmanage 2.0.2, so it picks up the changes below. There is no change to this package's own code.
+
+## [2.0.2] - 2026-12-12
+
 ### Fixed
 - A slow usage endpoint no longer delays evaluations. `SingleAsync()` waited for its usage report, and no timeout was set, so one call could take minutes. Reports are now sent in the background, and each attempt is limited to 5 seconds.
 
