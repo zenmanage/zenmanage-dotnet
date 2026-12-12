@@ -218,6 +218,93 @@ public sealed class UsageReportingTests
         Assert.Equal(12, handler.Requests.Count);
     }
 
+    [Fact]
+    public async Task SingleAsync_ReportsTheDefaultValueAsItWasWhenTheFlagWasRead()
+    {
+        var release = new TaskCompletionSource();
+        var handler = new TestHttpMessageHandler(async (_, _) =>
+        {
+            await release.Task;
+            return new HttpResponseMessage(HttpStatusCode.Accepted);
+        });
+        var apiClient = Client(handler);
+        var flags = Flags(apiClient);
+        var settings = new Dictionary<string, int> { ["limit"] = 10 };
+        // Fills every send slot, so the last report is still waiting while the value changes.
+        for (var i = 0; i < 9; i++)
+        {
+            await flags.SingleAsync("missing-flag", settings);
+        }
+
+        settings["limit"] = 99;
+        release.SetResult();
+        apiClient.Dispose();
+
+        Assert.Equal(9, handler.Requests.Count);
+        Assert.All(handler.Requests, sent => Assert.Equal("{\"missing-flag\":{\"limit\":10}}", sent.Headers.GetValues("X-ZEN-DEFAULT-VALUE").Single()));
+    }
+
+    [Fact]
+    public async Task SingleAsync_IsUnaffectedByAReportThatThrows()
+    {
+        var handler = new TestHttpMessageHandler(_ => throw new InvalidOperationException("boom"));
+        var apiClient = Client(handler);
+
+        var flag = await Flags(apiClient).SingleAsync("missing-flag", true);
+
+        Assert.True(flag.IsEnabled());
+        await ReportsArriveAsync(handler, 3);
+        apiClient.Dispose();
+    }
+
+    [Fact]
+    public async Task AHandlerThatIgnoresCancellation_HoldsUpNeitherTheEvaluationNorDispose()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var handler = new TestHttpMessageHandler((_, _) => answer.Task);
+        var apiClient = Client(handler);
+        apiClient.UsageTimeout = TimeSpan.FromMilliseconds(50);
+        apiClient.FlushTimeout = TimeSpan.FromMilliseconds(200);
+
+        var flag = await Flags(apiClient).SingleAsync("missing-flag", true).WaitAsync(Patience);
+        await ReportsArriveAsync(handler, 1);
+        var timer = Stopwatch.StartNew();
+        apiClient.Dispose();
+
+        Assert.True(flag.IsEnabled());
+        Assert.True(timer.Elapsed < Patience, $"Dispose took {timer.Elapsed}");
+        answer.SetCanceled();
+    }
+
+    [Fact]
+    public async Task ProcessExit_WaitsFiveSecondsInAll_HoweverManyClientsAreStalled()
+    {
+        var release = new TaskCompletionSource();
+        var handler = new TestHttpMessageHandler(async (_, _) =>
+        {
+            await release.Task;
+            return new HttpResponseMessage(HttpStatusCode.Accepted);
+        });
+        var clients = new[] { Client(handler), Client(handler) };
+        foreach (var apiClient in clients)
+        {
+            apiClient.UsageTimeout = Patience * 3;
+            await Flags(apiClient).SingleAsync("missing-flag", true);
+        }
+
+        var timer = Stopwatch.StartNew();
+        UsageReportQueue.WaitAtExit();
+        var waited = timer.Elapsed;
+        release.SetResult();
+        foreach (var apiClient in clients)
+        {
+            apiClient.Dispose();
+        }
+
+        // Each client in turn would be 10 seconds.
+        Assert.InRange(waited, TimeSpan.FromSeconds(4.5), TimeSpan.FromSeconds(9));
+    }
+
     private static ApiClient Client(TestHttpMessageHandler handler)
         => new("srv_test", "https://api.zenmanage.com", NullLogger.Instance, true, new HttpClient(handler));
 

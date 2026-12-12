@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace Zenmanage.Api;
@@ -10,12 +11,19 @@ internal sealed class UsageReportQueue
 {
     private static readonly TimeSpan ExitTimeout = TimeSpan.FromSeconds(5);
 
+    // The queues with something left to send, each as the task that ends once it is sent. It holds
+    // no queue, so a client with nothing to send isn't kept alive.
+    private static readonly ConcurrentDictionary<Task, byte> Unfinished = new();
+
     private readonly object gate = new();
     private readonly CancellationTokenSource abandoned = new();
     private readonly ILogger logger;
     private TaskCompletionSource drained = new();
     private int unsent;
     private bool closed;
+
+    // One handler for every client: with one each, they would wait one after another.
+    static UsageReportQueue() => AppDomain.CurrentDomain.ProcessExit += (_, _) => WaitAtExit();
 
     public UsageReportQueue(ILogger logger) => this.logger = logger;
 
@@ -24,6 +32,12 @@ internal sealed class UsageReportQueue
     /// the application's memory.
     /// </summary>
     internal int Capacity { get; set; } = 10_000;
+
+    /// <summary>
+    /// Waits for the reports of every client, 5 seconds in all. A program that exits without
+    /// disposing its clients would otherwise lose its last reports.
+    /// </summary>
+    internal static void WaitAtExit() => Task.WaitAll(Unfinished.Keys.ToArray(), ExitTimeout);
 
     /// <summary>
     /// Starts <paramref name="send"/> and returns without waiting for it. It runs on the calling
@@ -42,8 +56,7 @@ internal sealed class UsageReportQueue
             if (unsent++ == 0)
             {
                 drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                // Only subscribed while there is something to send, so an idle client isn't kept alive.
-                AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+                Unfinished.TryAdd(drained.Task, 0);
             }
         }
 
@@ -101,13 +114,10 @@ internal sealed class UsageReportQueue
             {
                 if (--unsent == 0)
                 {
-                    AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+                    Unfinished.TryRemove(drained.Task, out _);
                     drained.SetResult();
                 }
             }
         }
     }
-
-    // A program that exits without disposing the client would otherwise lose its last reports.
-    private void OnProcessExit(object? sender, EventArgs e) => Wait(ExitTimeout);
 }
