@@ -92,7 +92,7 @@ public sealed class FlagManager : IFlagManager
             // default below instead of returning a bogus/empty value.
             if (flag.Key == key && flag.Type != FlagType.Unknown)
             {
-                await apiClient.ReportUsageAsync(key, GetUsageContext(), ResolveEffectiveDefault(key, defaultValue), cancellationToken).ConfigureAwait(false);
+                apiClient.QueueUsageReport(key, GetUsageContext(), ResolveEffectiveDefault(key, defaultValue));
                 return EvaluateFlag(flag);
             }
         }
@@ -104,7 +104,7 @@ public sealed class FlagManager : IFlagManager
         var effectiveDefault = ResolveEffectiveDefault(key, defaultValue);
         if (effectiveDefault is not null)
         {
-            await apiClient.ReportUsageAsync(key, GetUsageContext(), effectiveDefault, cancellationToken).ConfigureAwait(false);
+            apiClient.QueueUsageReport(key, GetUsageContext(), effectiveDefault);
             return CreateFlagFromDefault(key, effectiveDefault);
         }
 

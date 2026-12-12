@@ -5,9 +5,14 @@ namespace Zenmanage.Tests.Helpers;
 
 internal sealed class TestHttpMessageHandler : HttpMessageHandler
 {
-    private readonly Func<HttpRequestMessage, HttpResponseMessage> responder;
+    private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder;
 
     public TestHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
+        : this((request, _) => Task.FromResult(responder(request)))
+    {
+    }
+
+    public TestHttpMessageHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder)
     {
         this.responder = responder;
     }
@@ -16,8 +21,13 @@ internal sealed class TestHttpMessageHandler : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        Requests.Add(CloneRequest(request));
-        return Task.FromResult(responder(request));
+        // Usage reports are sent in the background, so more than one can arrive at once.
+        lock (Requests)
+        {
+            Requests.Add(CloneRequest(request));
+        }
+
+        return responder(request, cancellationToken);
     }
 
     private static HttpRequestMessage CloneRequest(HttpRequestMessage request)

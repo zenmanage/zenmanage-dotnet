@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A slow usage endpoint no longer delays evaluations. `SingleAsync()` waited for its usage report, and no timeout was set, so one call could take minutes. Reports are now sent in the background, and each attempt is limited to 5 seconds.
+
+### Changed
+- `Dispose()` now waits up to 10 seconds for usage reports still being sent. Dispose the client when your application is done with it. A program that exits without doing so waits up to 5 seconds for them.
+- At most 8 usage reports are sent at once and 10,000 can be waiting. Any more are dropped, so a stalled API can't use up your application's memory.
+- Cancelling the token passed to `SingleAsync()` no longer cancels its usage report.
+
 ## [Zenmanage.AspNetCore 2.0.1] - 2026-12-11
 
 ### Changed

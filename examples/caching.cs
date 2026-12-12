@@ -1,21 +1,21 @@
 using Zenmanage;
 using Zenmanage.Caching;
 
-var memorySdk = new Zenmanage.Zenmanage(
+using var memorySdk = new Zenmanage.Zenmanage(
     ConfigBuilder.Create()
         .WithEnvironmentToken("srv_your_server_key_here")
         .WithCacheBackend(CacheBackend.Memory)
         .WithCacheTtl(900)
         .Build());
 
-var filesystemSdk = new Zenmanage.Zenmanage(
+using var filesystemSdk = new Zenmanage.Zenmanage(
     ConfigBuilder.Create()
         .WithEnvironmentToken("srv_your_server_key_here")
         .WithCacheBackend(CacheBackend.Filesystem)
         .WithCacheDirectory(Path.Combine(AppContext.BaseDirectory, ".zenmanage-cache"))
         .Build());
 
-var nullCacheSdk = new Zenmanage.Zenmanage(
+using var nullCacheSdk = new Zenmanage.Zenmanage(
     ConfigBuilder.Create()
         .WithEnvironmentToken("srv_your_server_key_here")
         .WithCacheBackend(CacheBackend.Null)
