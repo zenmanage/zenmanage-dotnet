@@ -1,7 +1,9 @@
+using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using Zenmanage.Caching;
 using Zenmanage.Exceptions;
 using Zenmanage.Flagging;
+using Zenmanage.Tests.Helpers;
 
 namespace Zenmanage.Tests;
 
@@ -49,5 +51,25 @@ public sealed class ZenmanageTests
         var flags = await sdk.Flags().AllAsync();
 
         Assert.Empty(flags);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task SingleAsync_UsesTheDefault_AfterOneRejectedRulesRequest(HttpStatusCode status)
+    {
+        var handler = new TestHttpMessageHandler(_ => new HttpResponseMessage(status));
+        using var sdk = new global::Zenmanage.Zenmanage(
+            ConfigBuilder.Create()
+                .WithEnvironmentToken("srv_test")
+                .WithUsageReporting(false)
+                .WithHttpClientFactory(() => new HttpClient(handler))
+                .Build());
+
+        var flag = await sdk.Flags().SingleAsync("new-ui", true);
+
+        Assert.True(flag.IsEnabled());
+        Assert.Single(handler.Requests);
     }
 }
