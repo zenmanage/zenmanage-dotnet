@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Zenmanage.AspNetCore 2.1.0] - 2026-12-13
+
+### Changed
+- Rebuilt against Zenmanage 2.1.0, so it picks up the changes below. There is no change to this package's own code.
+
+## [2.1.0] - 2026-12-13
+
 ### Added
 - `FetchRulesException.StatusCode` holds the HTTP status that failed the request. It is `null` when there was no status, such as a network error.
 
