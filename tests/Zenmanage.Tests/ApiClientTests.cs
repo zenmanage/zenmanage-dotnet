@@ -69,6 +69,65 @@ public sealed class ApiClientTests
         Assert.Equal(2, handler.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task GetRulesAsync_DoesNotRetry_WhenTheApiRejectsTheRequest(HttpStatusCode status)
+    {
+        var handler = new TestHttpMessageHandler(_ => new HttpResponseMessage(status));
+        var client = new ApiClient("srv_test", "https://api.zenmanage.com", NullLogger.Instance, true, new HttpClient(handler));
+
+        var exception = await Assert.ThrowsAsync<FetchRulesException>(() => client.GetRulesAsync());
+
+        Assert.Equal(status, exception.StatusCode);
+        Assert.Single(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task GetRulesAsync_DoesNotRetry_WhenTheCdnRejectsTheRequest(HttpStatusCode status)
+    {
+        var handler = new TestHttpMessageHandler(request => request.RequestUri!.Host == "api.zenmanage.com"
+            ? TestHttpMessageHandler.Json("""{"data":{"cdn":"https://cdn.zenmanage.com","path":"/flags.json"}}""")
+            : new HttpResponseMessage(status));
+        var client = new ApiClient("srv_test", "https://api.zenmanage.com", NullLogger.Instance, true, new HttpClient(handler));
+
+        var exception = await Assert.ThrowsAsync<FetchRulesException>(() => client.GetRulesAsync());
+
+        Assert.Equal(status, exception.StatusCode);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task GetRulesAsync_MakesThreeAttempts_WhenTheFailureCanPass(HttpStatusCode status)
+    {
+        var handler = new TestHttpMessageHandler(_ => new HttpResponseMessage(status));
+        var client = new ApiClient("srv_test", "https://api.zenmanage.com", NullLogger.Instance, true, new HttpClient(handler));
+
+        var exception = await Assert.ThrowsAsync<FetchRulesException>(() => client.GetRulesAsync());
+
+        Assert.Equal(status, exception.StatusCode);
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task GetRulesAsync_MakesThreeAttempts_OnNetworkErrors()
+    {
+        var handler = new TestHttpMessageHandler(_ => throw new HttpRequestException("connection refused"));
+        var client = new ApiClient("srv_test", "https://api.zenmanage.com", NullLogger.Instance, true, new HttpClient(handler));
+
+        var exception = await Assert.ThrowsAsync<FetchRulesException>(() => client.GetRulesAsync());
+
+        Assert.Null(exception.StatusCode);
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
     [Fact]
     public async Task ReportUsageAsync_RetriesOnFailure_ThenGivesUpWithoutThrowing()
     {

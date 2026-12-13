@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace Zenmanage.Exceptions;
 
 /// <summary>
@@ -14,4 +16,10 @@ public sealed class FetchRulesException : ZenmanageException
         : base(message, innerException)
     {
     }
+
+    /// <summary>
+    /// The HTTP status of the response that failed the request, or <c>null</c> when the
+    /// failure was not an HTTP status, such as a network error.
+    /// </summary>
+    public HttpStatusCode? StatusCode { get; init; }
 }
