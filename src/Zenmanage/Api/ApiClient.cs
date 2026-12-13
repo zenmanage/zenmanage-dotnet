@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -76,6 +77,7 @@ public class ApiClient : IDisposable
 
     /// <summary>
     /// Fetches metadata from the API and then loads the rules payload from the CDN URL.
+    /// A 401, 403 or 404 from either fails at once; other failures get 3 attempts.
     /// </summary>
     public virtual async Task<RulesResponse> GetRulesAsync(CancellationToken cancellationToken = default)
     {
@@ -99,7 +101,10 @@ public class ApiClient : IDisposable
                 using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
-                    throw new FetchRulesException($"CDN request failed with status {(int)response.StatusCode}");
+                    throw new FetchRulesException($"CDN request failed with status {(int)response.StatusCode}")
+                    {
+                        StatusCode = response.StatusCode,
+                    };
                 }
 
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -117,6 +122,12 @@ public class ApiClient : IDisposable
                 // Malformed data is not a transient failure — fail fast rather than retrying.
                 throw;
             }
+            catch (FetchRulesException exception) when (IsRejection(exception.StatusCode))
+            {
+                // A bad key, a suspended account or a missing file: asking again can't help.
+                logger.LogWarning(exception, "Failed to fetch rules, not retrying");
+                throw;
+            }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 lastError = exception;
@@ -124,7 +135,10 @@ public class ApiClient : IDisposable
             }
         }
 
-        throw new FetchRulesException($"Failed to fetch rules after {MaxRetries} attempts: {lastError?.Message}", lastError!);
+        throw new FetchRulesException($"Failed to fetch rules after {MaxRetries} attempts: {lastError?.Message}", lastError!)
+        {
+            StatusCode = (lastError as FetchRulesException)?.StatusCode,
+        };
     }
 
     /// <summary>
@@ -246,7 +260,10 @@ public class ApiClient : IDisposable
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new FetchRulesException($"API metadata request failed with status {(int)response.StatusCode}");
+            throw new FetchRulesException($"API metadata request failed with status {(int)response.StatusCode}")
+            {
+                StatusCode = response.StatusCode,
+            };
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -278,6 +295,9 @@ public class ApiClient : IDisposable
     // on the endpoint, such as a proxy prefix. A query or fragment means nothing on a base address.
     private static Uri BaseAddressFor(string apiEndpoint)
         => new(new Uri(apiEndpoint, UriKind.Absolute).GetLeftPart(UriPartial.Path).TrimEnd('/') + "/");
+
+    private static bool IsRejection(HttpStatusCode? status)
+        => status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
 
     private static bool ShouldSendContext(Context context)
         => !(context.Type == "anonymous"

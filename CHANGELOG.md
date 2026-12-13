@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `FetchRulesException.StatusCode` holds the HTTP status that failed the request. It is `null` when there was no status, such as a network error.
+
+### Fixed
+- A rules request that answers 401, 403 or 404 is no longer retried. It is made once and the defaults are used. It was made 3 times on every evaluation while the rules could not be loaded. 429, 5xx and network errors still get 3 attempts.
+
 ## [Zenmanage.AspNetCore 2.0.2] - 2026-12-12
 
 ### Changed
