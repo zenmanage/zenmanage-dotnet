@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Zenmanage.AspNetCore 2.1.1] - 2026-12-14
+
+### Changed
+- Rebuilt against Zenmanage 2.1.1, so it picks up the changes below. There is no change to this package's own code.
+
+## [2.1.1] - 2026-12-14
+
 ### Fixed
 - A rules file with one flag the SDK can't read, such as a flag with no published value (`"target": []`), no longer fails to load as a whole. That flag is treated as missing and every other flag is served.
 - A flag with no target or no type is treated as missing: `SingleAsync()` serves your default and `AllAsync()` leaves it out. The same goes for a boolean, string or number flag with no value of its type, which was served as `false`, `""` or `0`, and for a rule or rollout with a missing part. A flag with no target threw `NullReferenceException` when read, and a flag with no type was taken to be a boolean.
