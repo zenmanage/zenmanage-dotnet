@@ -37,6 +37,14 @@ public sealed class TolerantRulesTests
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rules":[{"criteria":{"attribute":"context","operator":"equal","value":["a"]}}]}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rollout":{"percentage":100,"salt":"s","status":"active","rules":[]}}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rollout":{"percentage":100,"salt":"s","status":"active","target":{"value":{"value":{"string":"y"}}}}}""",
+        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{}}}}""",
+        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"number":1}}}}""",
+        """{"version":"1","type":"number","key":"bad","name":"Bad","target":{"value":{"value":{}}}}""",
+        """{"version":"1","type":"boolean","key":"bad","name":"Bad","target":{"value":{"value":{"boolean":null}}}}""",
+        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rules":[{"clauses":[null],"value":{"value":{"string":"y"}}}]}""",
+        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rules":[{"value":{"value":{}}}]}""",
+        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rollout":{"percentage":100,"salt":"s","status":"active","rules":[],"target":{"value":{"value":{}}}}}""",
+        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rollout":{"percentage":100,"salt":"s","status":"active","target":{"value":{"value":{"string":"y"}}},"rules":[{"value":{"value":{"boolean":true}}}]}}""",
     };
 
     [Theory]
@@ -86,6 +94,32 @@ public sealed class TolerantRulesTests
         Assert.Equal(["good"], (await manager.AllAsync()).Select(flag => flag.Key));
         Assert.Equal("fallback", (await manager.SingleAsync("bad", "fallback")).AsString());
         Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task AJsonFlagWhoseValueIsNull_IsStillServed_BeforeAndAfterTheCache()
+    {
+        var cache = new InMemoryCache();
+        const string flags = """[{"type":"json","key":"empty","target":{"value":{"value":{"json":null}}}}]""";
+
+        Assert.Equal("empty", (await CreateManager(flags, cache).SingleAsync("empty", "fallback")).Key);
+        var cached = CreateManager(new TestHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError)), cache);
+
+        Assert.Equal(FlagType.Json, (await cached.SingleAsync("empty", "fallback")).Type);
+    }
+
+    [Fact]
+    public void ARuleAfterOneWithAnUnknownNegatedComparer_StillApplies()
+    {
+        var rules = new[]
+        {
+            TestData.Rule("country", "not_sounds_like", new[] { "US" }, "first"),
+            TestData.Rule("country", "equal", new[] { "CA" }, "second"),
+        };
+        var context = new Context("user", identifier: "alice");
+        context.AddAttribute(new Contexting.Attribute("country", ["CA"]));
+
+        Assert.Same(rules[1], new RuleEngine().Evaluate(rules, context));
     }
 
     [Theory]

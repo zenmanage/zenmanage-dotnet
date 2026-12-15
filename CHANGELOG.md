@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A rules file with one flag the SDK can't read, such as a flag with no published value (`"target": []`), no longer fails to load as a whole. That flag is treated as missing and every other flag is served.
-- A flag with no target or no type is treated as missing: `SingleAsync()` serves your default and `AllAsync()` leaves it out. The same goes for a rule with no value and a rollout with no target or rules. A flag with no target threw `NullReferenceException` when read, and a flag with no type was taken to be a boolean.
+- A flag with no target or no type is treated as missing: `SingleAsync()` serves your default and `AllAsync()` leaves it out. The same goes for a boolean, string or number flag with no value of its type, which was served as `false`, `""` or `0`, and for a rule or rollout with a missing part. A flag with no target threw `NullReferenceException` when read, and a flag with no type was taken to be a boolean.
 - A rule with a negated comparer the SDK doesn't know, such as `not_sounds_like`, matched every context. It now matches none, and the rules after it still apply.
 - A rollout percentage below 0 or above 100 no longer throws `ArgumentOutOfRangeException`. It is clamped, so below 0 includes nobody and above 100 includes every context with an identifier. `RolloutEvaluator.IsInBucket()` does the same.
 

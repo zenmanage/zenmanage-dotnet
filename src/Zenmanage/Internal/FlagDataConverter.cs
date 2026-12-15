@@ -6,7 +6,7 @@ namespace Zenmanage.Internal;
 /// <summary>
 /// Reads one flag of the rules file at a time, so that a flag this SDK can't read spoils only
 /// itself and not the whole file. Such a flag comes back with <see cref="FlagType.Unknown"/>,
-/// which evaluation treats like a missing flag. That covers a flag with no key, type or value,
+/// which evaluation treats like a missing flag. That covers a flag with no key, type or value of its type,
 /// and one with a field in a shape this SDK doesn't expect, such as <c>"target": []</c>.
 /// </summary>
 internal sealed class FlagDataConverter : JsonConverter<FlagData>
@@ -20,9 +20,13 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
 
         try
         {
-            if (element.Deserialize<Fields>(options) is { Key: not null, Type: { } type, Target.Value.Value: not null } flag
-                && AreComplete(flag.Rules ?? [])
-                && (flag.Rollout is null || flag.Rollout is { Target.Value.Value: not null, Rules: { } rules } && AreComplete(rules)))
+            if (element.Deserialize<Fields>(options) is { Key: not null, Type: { } type, Target: { } target } flag
+                && HasValue(target.Value, type)
+                && AreUsable(flag.Rules ?? [], type)
+                && (flag.Rollout is null
+                    || flag.Rollout is { Target: { } rolloutTarget, Rules: { } rolloutRules }
+                    && HasValue(rolloutTarget.Value, type)
+                    && AreUsable(rolloutRules, type)))
             {
                 return new FlagData(flag.Version!, type, flag.Key, flag.Name!, flag.Target, flag.Rules, flag.Rollout);
             }
@@ -46,8 +50,21 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
             new Fields(value.Version, value.Type, value.Key, value.Name, value.Target, value.Rules, value.Rollout),
             options);
 
-    private static bool AreComplete(IReadOnlyList<Rule> rules)
-        => rules.All(rule => rule is { Value.Value: not null });
+    private static bool AreUsable(IReadOnlyList<Rule> rules, FlagType type)
+        => rules.All(rule => rule is not null
+            && HasValue(rule.Value, type)
+            && rule.Clauses?.All(clause => clause is not null) != false);
+
+    /// <summary>Whether there is a value of the flag's own type to serve.</summary>
+    private static bool HasValue(FlagValueData? data, FlagType type)
+        => data?.Value is { } value && type switch
+        {
+            FlagType.Boolean => value.Boolean is not null,
+            FlagType.String => value.String is not null,
+            FlagType.Number => value.Number is not null,
+            // The API accepts null as a JSON flag's value, and the cache writes it as no value at all.
+            _ => true
+        };
 
     private static string Text(JsonElement element, string property)
         => element.ValueKind == JsonValueKind.Object
