@@ -22,20 +22,19 @@ public static class RolloutEvaluator
         return crc ^ 0xffffffffu;
     }
 
+    /// <summary>
+    /// Whether the context is in the first <paramref name="percentage"/> percent of the rollout. A
+    /// percentage below 0 counts as 0, and one above 100 as 100.
+    /// </summary>
     public static bool IsInBucket(string salt, string? contextIdentifier, int percentage)
     {
-        if (percentage < 0 || percentage > 100)
-        {
-            throw new ArgumentOutOfRangeException(nameof(percentage), "Percentage must be between 0 and 100");
-        }
-
         if (contextIdentifier is null)
         {
             return false;
         }
 
         var hash = Crc32B($"{salt}:{contextIdentifier}");
-        return hash % 100 < percentage;
+        return hash % 100 < Math.Clamp(percentage, 0, 100);
     }
 
     private static uint[] BuildTable()

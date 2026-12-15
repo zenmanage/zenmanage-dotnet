@@ -10,6 +10,12 @@ namespace Zenmanage.Rules;
 /// </summary>
 public sealed class RuleEngine
 {
+    /// <summary>The comparisons that can be negated: the ones <see cref="MatchesSingle"/> makes, and "in".</summary>
+    private static readonly HashSet<string> Comparisons = new(StringComparer.Ordinal)
+    {
+        "equal", "in", "contains", "startswith", "endswith", "gt", "gte", "lt", "lte", "regex"
+    };
+
     public Rule? Evaluate(IReadOnlyList<Rule> rules, Context context)
     {
         foreach (var rule in rules)
@@ -267,12 +273,23 @@ public sealed class RuleEngine
 
     /// <summary>
     /// Splits an operator token into its positive base form and whether it was negated
-    /// (prefixed with "not"), e.g. "notcontains" → ("contains", true).
+    /// (prefixed with "not"), e.g. "notcontains" → ("contains", true). Only a comparison this SDK
+    /// knows can be negated. Anything else is left whole and matches nothing: negating an unknown
+    /// comparison would match everyone.
     /// </summary>
     private static (string BaseOperator, bool Negate) SplitNegation(string @operator)
-        => @operator.StartsWith("not", StringComparison.Ordinal) && @operator.Length > 3
-            ? (@operator["not".Length..], true)
-            : (@operator, false);
+    {
+        if (@operator.StartsWith("not", StringComparison.Ordinal))
+        {
+            var baseOperator = @operator["not".Length..];
+            if (Comparisons.Contains(baseOperator))
+            {
+                return (baseOperator, true);
+            }
+        }
+
+        return (@operator, false);
+    }
 
     /// <summary>Evaluates one positive (non-negated) operator against a single value pair.</summary>
     private static bool MatchesSingle(string baseOperator, string actual, string expected) => baseOperator switch
