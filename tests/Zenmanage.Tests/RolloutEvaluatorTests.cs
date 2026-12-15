@@ -33,10 +33,18 @@ public sealed class RolloutEvaluatorTests
         Assert.False(RolloutEvaluator.IsInBucket("salt", null, 100));
     }
 
-    [Fact]
-    public void IsInBucket_Throws_ForOutOfRangePercentage()
+    [Theory]
+    [InlineData(int.MinValue, false)]
+    [InlineData(-50, false)]
+    [InlineData(150, true)]
+    [InlineData(int.MaxValue, true)]
+    public void IsInBucket_ClampsAnOutOfRangePercentage(int percentage, bool expected)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => RolloutEvaluator.IsInBucket("salt", "id", -1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => RolloutEvaluator.IsInBucket("salt", "id", 101));
+        for (var i = 0; i < 200; i++)
+        {
+            Assert.Equal(expected, RolloutEvaluator.IsInBucket("salt", $"user-{i}", percentage));
+        }
+
+        Assert.False(RolloutEvaluator.IsInBucket("salt", null, percentage));
     }
 }

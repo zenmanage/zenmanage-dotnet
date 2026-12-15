@@ -13,9 +13,10 @@ public enum FlagType
     Json,
 
     /// <summary>
-    /// A flag type this SDK version does not recognize (for example, a type introduced
-    /// on the wire after this SDK shipped). Evaluation treats flags of this type like a
-    /// missing flag, falling back to the caller's default rather than throwing.
+    /// A flag this SDK version can't read: its type is not one above (for example, a type
+    /// introduced on the wire after this SDK shipped), or a field is missing or has a shape
+    /// the SDK doesn't expect. Evaluation treats such a flag like a missing one, falling back
+    /// to the caller's default rather than throwing.
     /// </summary>
     Unknown
 }

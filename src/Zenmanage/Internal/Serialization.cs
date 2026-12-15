@@ -15,6 +15,7 @@ internal static class Serialization
         {
             new RuleConditionConverter(),
             new FlagTypeConverter(),
+            new FlagDataConverter(),
             new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)
         }
     };
