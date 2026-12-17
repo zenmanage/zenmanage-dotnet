@@ -59,14 +59,14 @@ public sealed class FlagManager : IFlagManager
         foreach (var flag in loadedFlags)
         {
             // A flag this SDK version can't read (e.g. one of a type introduced on the
-            // wire after this SDK shipped) is treated like a missing flag: it's
-            // omitted here so a matching DefaultsCollection entry can fill it in below.
-            if (flag.Type == FlagType.Unknown)
+            // wire after this SDK shipped), or one whose value for this context it can't read,
+            // is treated like a missing flag: it's omitted here so a matching
+            // DefaultsCollection entry can fill it in below.
+            if (flag.Type == FlagType.Unknown || EvaluateFlag(flag) is not { } evaluated)
             {
                 continue;
             }
 
-            var evaluated = EvaluateFlag(flag);
             evaluatedByKey[evaluated.Key] = evaluated;
         }
 
@@ -87,18 +87,23 @@ public sealed class FlagManager : IFlagManager
 
         foreach (var flag in loadedFlags)
         {
-            // A flag this SDK version can't read is treated like a
-            // missing flag rather than evaluated, so it falls through to the caller's
-            // default below instead of returning a bogus/empty value.
+            // A flag this SDK version can't read, or one whose value for this context it
+            // can't read, is treated like a missing flag rather than served, so it falls
+            // through to the caller's default below instead of returning a bogus/empty value.
             if (flag.Key == key && flag.Type != FlagType.Unknown)
             {
-                apiClient.QueueUsageReport(key, GetUsageContext(), ResolveEffectiveDefault(key, defaultValue));
-                return EvaluateFlag(flag);
+                if (EvaluateFlag(flag) is { } evaluated)
+                {
+                    apiClient.QueueUsageReport(key, GetUsageContext(), ResolveEffectiveDefault(key, defaultValue));
+                    return evaluated;
+                }
+
+                break;
             }
         }
 
         // Flag not found (including when rule-loading failed outright, or this SDK
-        // version can't read the flag): fall back to the effective
+        // version can't read the flag or its value for this context): fall back to the effective
         // default (inline parameter, prioritized over a DefaultsCollection entry), if
         // one exists.
         var effectiveDefault = ResolveEffectiveDefault(key, defaultValue);
@@ -207,7 +212,13 @@ public sealed class FlagManager : IFlagManager
         }
     }
 
-    private Flag EvaluateFlag(Flag flag)
+    /// <summary>
+    /// The flag as this context is served it, or <c>null</c> when it is served no value of the flag's type: the
+    /// base target has none and the context is outside the rollout, or the value the rollout and the rules chose
+    /// is one this SDK can't read. The value is checked after they have chosen it, so an unreadable value
+    /// takes the flag out only for the contexts that are served it.
+    /// </summary>
+    private Flag? EvaluateFlag(Flag flag)
     {
         var rollout = flag.Rollout;
         var target = flag.Target;
@@ -223,23 +234,20 @@ public sealed class FlagManager : IFlagManager
             }
         }
 
-        if (rules.Count == 0)
+        var matchedRule = rules.Count == 0 ? null : ruleEngine.Evaluate(rules, context);
+        var chosen = matchedRule is null ? target : target with { Value = matchedRule.Value };
+
+        if (!FlagValues.IsReadable(chosen.Value, flag.Type))
         {
-            return ReferenceEquals(target, flag.Target) && ReferenceEquals(rules, flag.Rules)
-                ? flag
-                : new Flag(flag.Version, flag.Type, flag.Key, flag.Name, target, rules);
+            logger.LogDebug(
+                "Flag '{Key}' has a value this SDK can't read for this context; treating it as missing and falling back to the caller's default",
+                flag.Key);
+            return null;
         }
 
-        var matchedRule = ruleEngine.Evaluate(rules, context);
-        if (matchedRule is not null)
-        {
-            var newTarget = target with { Value = matchedRule.Value };
-            return new Flag(flag.Version, flag.Type, flag.Key, flag.Name, newTarget, rules);
-        }
-
-        return ReferenceEquals(target, flag.Target) && ReferenceEquals(rules, flag.Rules)
+        return matchedRule is null && ReferenceEquals(target, flag.Target) && ReferenceEquals(rules, flag.Rules)
             ? flag
-            : new Flag(flag.Version, flag.Type, flag.Key, flag.Name, target, rules);
+            : new Flag(flag.Version, flag.Type, flag.Key, flag.Name, chosen, rules);
     }
 
     private static Flag CreateFlagFromDefault(string key, object defaultValue)

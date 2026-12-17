@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A flag whose only published value is rolling out (`"target": []` with an active rollout) is no longer dropped. A context inside the rollout is served the rollout value, and `AllAsync()` includes the flag. A context outside the rollout is served your default, and `AllAsync()` leaves the flag out.
+- A rule or rollout with a value the SDK can't read no longer takes the whole flag out of play. Only a context that is served that value gets your default (and is left out of `AllAsync()`). A context that matches no rule, or sits outside the rollout, is served the flag's base value as before.
+
 ## [Zenmanage.AspNetCore 2.1.1] - 2026-12-14
 
 ### Changed
