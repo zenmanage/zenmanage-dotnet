@@ -39,7 +39,11 @@ public sealed record TypedValue(
     double? Number = null,
     JsonElement? Json = null);
 
-public sealed record FlagValueData(string? Version, TypedValue Value);
+public sealed record FlagValueData(string? Version, TypedValue Value)
+{
+    /// <summary>No value at all: a target that is absent, <c>null</c>, <c>[]</c> or <c>{}</c>.</summary>
+    internal static readonly FlagValueData None = new(null, null!);
+}
 
 public sealed record FlagTarget(
     string? Version,

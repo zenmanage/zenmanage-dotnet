@@ -32,10 +32,8 @@ public sealed class TolerantRulesTests
         """{"version":"1","type":null,"key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}}}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":7}}}}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rules":[{"criteria":{},"value":{"value":{"string":"y"}}}]}""",
-        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rollout":{"target":[],"rules":[],"percentage":50,"salt":"s","status":"active"}}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rules":[null]}""",
-        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rules":[{"criteria":{"attribute":"context","operator":"equal","value":["a"]}}]}""",
-        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rollout":{"percentage":100,"salt":"s","status":"active","rules":[]}}""",
+        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rules":[{}]}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rollout":{"percentage":100,"salt":"s","status":"active","target":{"value":{"value":{"string":"y"}}}}}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{}}}}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"number":1}}}}""",
@@ -43,8 +41,6 @@ public sealed class TolerantRulesTests
         """{"version":"1","type":"boolean","key":"bad","name":"Bad","target":{"value":{"value":{"boolean":null}}}}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rules":[{"clauses":[null],"value":{"value":{"string":"y"}}}]}""",
         """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rules":[{"value":{"value":{}}}]}""",
-        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rollout":{"percentage":100,"salt":"s","status":"active","rules":[],"target":{"value":{"value":{}}}}}""",
-        """{"version":"1","type":"string","key":"bad","name":"Bad","target":{"value":{"value":{"string":"x"}}},"rollout":{"percentage":100,"salt":"s","status":"active","target":{"value":{"value":{"string":"y"}}},"rules":[{"value":{"value":{"boolean":true}}}]}}""",
     };
 
     [Theory]
