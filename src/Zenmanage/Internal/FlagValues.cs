@@ -12,8 +12,9 @@ internal static class FlagValues
             FlagType.Boolean => value.Boolean is not null,
             FlagType.String => value.String is not null,
             FlagType.Number => value.Number is not null,
-            // The API accepts null as a JSON flag's value, and the cache writes it as no value at all.
-            FlagType.Json => true,
+            // The API accepts null as a JSON flag's value, and the cache writes it as no value at all. A
+            // value of another type is a value this flag can't read, as it is for the other types.
+            FlagType.Json => value.Boolean is null && value.String is null && value.Number is null,
             _ => false
         };
 }

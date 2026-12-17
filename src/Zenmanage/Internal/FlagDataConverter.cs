@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Zenmanage.Internal;
@@ -29,7 +30,8 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
         {
             if (element.Deserialize<Fields>(options) is { Key: not null, Type: { } type } flag
                 && type != FlagType.Unknown
-                && AreUsable(flag.Rules ?? [])
+                && ReadRules(flag.Rules, options) is var rules
+                && AreUsable(rules ?? [])
                 && ReadRollout(flag.Rollout, options) is var (rollout, rolloutIsUsable)
                 && rolloutIsUsable)
             {
@@ -39,7 +41,7 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
                     flag.Key,
                     flag.Name!,
                     ReadTarget(flag.Target, options),
-                    flag.Rules,
+                    rules,
                     rollout);
             }
         }
@@ -65,18 +67,68 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
                 value.Key,
                 value.Name,
                 JsonSerializer.SerializeToElement(value.Target, options),
-                value.Rules,
+                value.Rules is null ? null : JsonSerializer.SerializeToElement(value.Rules, options),
                 value.Rollout is null ? null : JsonSerializer.SerializeToElement(value.Rollout, options)),
             options);
 
     /// <summary>
-    /// A target with a shape this SDK can't read throws, which makes the flag unreadable. One that is absent,
-    /// <c>null</c>, <c>[]</c> or <c>{}</c> is a target with no value.
+    /// A target that is absent, <c>null</c>, <c>[]</c> or <c>{}</c>, or whose shape this SDK can't read, is a target
+    /// with no value: evaluation treats the flag as missing only for a context that is served it.
     /// </summary>
     private static FlagTarget ReadTarget(JsonElement? element, JsonSerializerOptions options)
-        => IsEmpty(element)
-            ? NoTarget
-            : element!.Value.Deserialize<FlagTarget>(options) ?? NoTarget;
+    {
+        if (IsEmpty(element))
+        {
+            return NoTarget;
+        }
+
+        try
+        {
+            return element!.Value.Deserialize<FlagTarget>(options) ?? NoTarget;
+        }
+        catch (JsonException)
+        {
+            return NoTarget;
+        }
+    }
+
+    /// <summary>
+    /// Reads the rules one at a time. A rule whose conditions are readable but whose value is not keeps the
+    /// rule and has no value, so it counts only for a context that matches it. A rule whose conditions can't be
+    /// read throws, because there is no telling which contexts it would match.
+    /// </summary>
+    private static IReadOnlyList<Rule>? ReadRules(JsonElement? element, JsonSerializerOptions options)
+    {
+        if (element is not { ValueKind: not JsonValueKind.Null } rules)
+        {
+            return null;
+        }
+
+        if (rules.ValueKind != JsonValueKind.Array)
+        {
+            throw new JsonException("The rules are not a list.");
+        }
+
+        return rules.EnumerateArray().Select(rule => ReadRule(rule, options)!).ToArray();
+    }
+
+    private static Rule? ReadRule(JsonElement element, JsonSerializerOptions options)
+    {
+        try
+        {
+            return element.Deserialize<Rule>(options);
+        }
+        catch (JsonException) when (element.ValueKind == JsonValueKind.Object)
+        {
+            var withoutValue = JsonNode.Parse(element.GetRawText())!.AsObject();
+            if (!withoutValue.Remove("value"))
+            {
+                throw;
+            }
+
+            return withoutValue.Deserialize<Rule>(options) is { } rule ? rule with { Value = FlagValueData.None } : throw new JsonException("The rule is empty.");
+        }
+    }
 
     private static (RolloutData? Rollout, bool IsUsable) ReadRollout(JsonElement? element, JsonSerializerOptions options)
     {
@@ -86,8 +138,9 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
         }
 
         var fields = rollout.Deserialize<RolloutFields>(options);
+        var rules = ReadRules(fields?.Rules, options);
 
-        return fields is { Rules: { } rules } && AreUsable(rules)
+        return fields is not null && rules is not null && AreUsable(rules)
             ? (new RolloutData(ReadTarget(fields.Target, options), rules, fields.Percentage, fields.Salt!, fields.Status!), true)
             : (null, false);
     }
@@ -120,13 +173,13 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
         string? Key,
         string? Name,
         JsonElement? Target,
-        IReadOnlyList<Rule>? Rules,
+        JsonElement? Rules,
         JsonElement? Rollout);
 
     /// <summary>The fields of a rollout, whose target is read apart (see <see cref="ReadTarget"/>).</summary>
     private sealed record RolloutFields(
         JsonElement? Target,
-        IReadOnlyList<Rule>? Rules,
+        JsonElement? Rules,
         int Percentage,
         string? Salt,
         string? Status);

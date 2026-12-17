@@ -198,6 +198,88 @@ public sealed class UnreadableValueTests
         Assert.Empty(handler.Requests);
     }
 
+    [Fact]
+    public async Task AJsonFlagWhoseValueIsOfAnotherType_IsUnreadable_ButANullValueIsNot()
+    {
+        var wrongType = Manager(Flag("json", Target("""{"string":"x"}""")), Outside);
+
+        Assert.Equal("fallback", (await wrongType.SingleAsync("odd", "fallback")).AsString());
+        Assert.Equal(["fine"], Keys(await wrongType.AllAsync()));
+
+        var empty = Manager(Flag("json", Target("""{"json":null}""")), Outside);
+
+        Assert.Equal(FlagType.Json, (await empty.SingleAsync("odd", "fallback")).Type);
+    }
+
+    [Fact]
+    public async Task AValueOfTheWrongShape_IsAnUnreadableValue_NotAnUnreadableFlag()
+    {
+        // The base value, a rule's value and the rollout's value each hold a string where a number is expected.
+        const string malformed = """{"string":7}""";
+        var unreadableBase = Flag("string", Target(malformed), Rules(Rule("""{"string":"from-rule"}""", "CA")));
+        Assert.Equal("from-rule", (await Manager(unreadableBase, Outside, country: "CA").SingleAsync("odd", "fallback")).AsString());
+        Assert.Equal("fallback", (await Manager(unreadableBase, Outside, country: "US").SingleAsync("odd", "fallback")).AsString());
+
+        var rule = Flag("string", Target("""{"string":"base"}"""), Rules(Rule(malformed, "CA")));
+        Assert.Equal("fallback", (await Manager(rule, Outside, country: "CA").SingleAsync("odd", "fallback")).AsString());
+        Assert.Equal("base", (await Manager(rule, Outside, country: "US").SingleAsync("odd", "fallback")).AsString());
+
+        var rollout = Flag("string", Target("""{"string":"base"}"""), Rollout(malformed));
+        Assert.Equal("fallback", (await Manager(rollout, Inside).SingleAsync("odd", "fallback")).AsString());
+        Assert.Equal("base", (await Manager(rollout, Outside).SingleAsync("odd", "fallback")).AsString());
+    }
+
+    [Fact]
+    public async Task ATargetThatIsNotAnObject_IsAnUnreadableValue()
+    {
+        var flag = Flag("string", "\"target\":\"x\",", Rollout("""{"string":"from-rollout"}"""));
+
+        Assert.Equal("from-rollout", (await Manager(flag, Inside).SingleAsync("odd", "fallback")).AsString());
+        Assert.Equal("fallback", (await Manager(flag, Outside).SingleAsync("odd", "fallback")).AsString());
+    }
+
+    [Theory]
+    [InlineData(Inside, true)]
+    [InlineData(Outside, false)]
+    public async Task SingleAsync_ReportsUsageOnce_ForAFlagThatIsServedAndForOneThatIsNot(string identifier, bool served)
+    {
+        var flag = Flag("string", Target(Unreadable), Rollout("""{"string":"from-rollout"}"""));
+        var handler = new TestHttpMessageHandler(request => Respond(request, flag));
+        var apiClient = new ApiClient("srv_test", "https://api.zenmanage.com", NullLogger.Instance, true, new HttpClient(handler));
+        var manager = new FlagManager(apiClient, new NullCache(), new RuleEngine(), 60, NullLogger.Instance)
+            .WithContext(new Context("user", identifier: identifier));
+
+        var result = await manager.SingleAsync("odd", "fallback");
+        apiClient.Dispose();
+
+        Assert.Equal(served ? "from-rollout" : "fallback", result.AsString());
+        var reports = handler.Requests.Where(request => request.RequestUri!.AbsolutePath.EndsWith("/usage", StringComparison.Ordinal)).ToArray();
+        Assert.Single(reports);
+        Assert.EndsWith("/v1/flags/odd/usage", reports[0].RequestUri!.AbsolutePath, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SingleAsync_ReportsNoUsage_WhenTheFlagIsMissingAndThereIsNoDefault()
+    {
+        var handler = new TestHttpMessageHandler(request => Respond(request, Flag("string", Target(Unreadable))));
+        var apiClient = new ApiClient("srv_test", "https://api.zenmanage.com", NullLogger.Instance, true, new HttpClient(handler));
+        var manager = new FlagManager(apiClient, new NullCache(), new RuleEngine(), 60, NullLogger.Instance)
+            .WithContext(new Context("user", identifier: Outside));
+
+        await Assert.ThrowsAsync<EvaluationException>(() => manager.SingleAsync("odd"));
+        apiClient.Dispose();
+
+        Assert.DoesNotContain(handler.Requests, request => request.RequestUri!.AbsolutePath.EndsWith("/usage", StringComparison.Ordinal));
+    }
+
+    private static HttpResponseMessage Respond(HttpRequestMessage request, string flag)
+        => request.RequestUri!.AbsolutePath switch
+        {
+            var path when path.EndsWith("/usage", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.Accepted),
+            "/v1/flag-json" => TestHttpMessageHandler.Json("""{"data":{"cdn":"https://cdn.zenmanage.com","path":"/flags.json"}}"""),
+            _ => TestHttpMessageHandler.Json("{\"version\":\"1\",\"flags\":[" + flag + "," + Fine + "]}")
+        };
+
     private static string[] Keys(IEnumerable<Flag> flags) => flags.Select(flag => flag.Key).OrderBy(key => key, StringComparer.Ordinal).ToArray();
 
     private static string Target(string value) => "\"target\":{\"value\":{\"value\":" + value + "}},";
