@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The SDK now matches hashed identifiers. When a rules file carries an `identifier_hash` marker, the context and segment rules in it list digests instead of raw identifiers, and the SDK hashes the identifier of the context you evaluate for (SHA-256 of the salt, a colon and the identifier, as lowercase hex) before it compares. A file without the marker is evaluated as before. Rollouts still bucket on the raw identifier. A context with no identifier still matches no context or segment rule. A marker the SDK can't use (another algorithm, or no usable salt) makes every context and segment rule not match, `notequal` and `notin` included, and logs one warning each time rules are loaded; attribute rules, rollouts and flag values still work. Without this, identifier rules stop matching once Zenmanage serves hashed rules files to this SDK. (ZEN-2252)
+- `RuleEngine.Evaluate(rules, context, identifierHash)`, the `IdentifierHash` type, and `RulesResponse.IdentifierHash`.
+
+### Changed
+- The SDK stores its cached rules under the key `zenmanage_rules_v2` instead of `zenmanage_rules`, and keeps the `identifier_hash` marker with the flags in that entry. A rules file cached by an earlier release is no longer read, so the first load after the upgrade fetches the rules again. An earlier release never reads the new entry, so downgrading is safe. Nothing changes in the cache interface, so a custom `IZenmanageCache` keeps working.
+
 ### Fixed
 - A flag whose only published value is rolling out (`"target": []` with an active rollout) is no longer dropped. A context inside the rollout is served the rollout value, and `AllAsync()` includes the flag. A context outside the rollout is served your default, and `AllAsync()` leaves the flag out.
 - A rule or rollout with a value the SDK can't read no longer takes the whole flag out of play. Only a context that is served that value gets your default (and is left out of `AllAsync()`). A context that matches no rule, or sits outside the rollout, is served the flag's base value as before.

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Zenmanage.Rules;
 
 namespace Zenmanage;
 
@@ -81,4 +82,12 @@ public sealed record FlagData(
     IReadOnlyList<Rule>? Rules = null,
     RolloutData? Rollout = null);
 
-public sealed record RulesResponse(string Version, IReadOnlyList<FlagData> Flags);
+public sealed record RulesResponse(string Version, IReadOnlyList<FlagData> Flags)
+{
+    /// <summary>
+    /// Set when the identifiers that context and segment rules list are digests. It travels with the
+    /// flags, through the cache too, because its salt is what made those digests. A file without one
+    /// lists the identifiers as they are.
+    /// </summary>
+    public IdentifierHash? IdentifierHash { get; init; }
+}

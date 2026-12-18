@@ -70,7 +70,7 @@ public sealed class TolerantRulesTests
     public async Task ACachedFileWithAnUnreadableFlag_IsKept()
     {
         var cache = new InMemoryCache();
-        await cache.SetAsync("zenmanage_rules", $$"""{"version":"1","flags":[{"type":"string","key":"bad","target":[]},{{Good}}]}""", 3600);
+        await cache.SetAsync("zenmanage_rules_v2", $$"""{"version":"1","flags":[{"type":"string","key":"bad","target":[]},{{Good}}]}""", 3600);
         var handler = new TestHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
         var manager = CreateManager(handler, cache);
 

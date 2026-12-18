@@ -39,7 +39,7 @@ public sealed class ZenmanageTests
     public async Task CustomCache_IsUsedWhenProvided()
     {
         var cache = new InMemoryCache();
-        await cache.SetAsync("zenmanage_rules", "{\"version\":\"1\",\"flags\":[]}", 60);
+        await cache.SetAsync("zenmanage_rules_v2", "{\"version\":\"1\",\"flags\":[]}", 60);
 
         var sdk = new global::Zenmanage.Zenmanage(
             ConfigBuilder.Create()
