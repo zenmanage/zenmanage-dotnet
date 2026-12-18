@@ -17,10 +17,20 @@ public sealed class RuleEngine
     };
 
     public Rule? Evaluate(IReadOnlyList<Rule> rules, Context context)
+        => Evaluate(rules, context, null);
+
+    /// <summary>
+    /// Evaluates the rules of a file whose context and segment rules list digests, when it has an
+    /// <c>identifier_hash</c> marker: the context's identifier is hashed the same way before it is
+    /// compared with them. Without a marker, <paramref name="identifierHash"/> is <c>null</c> and
+    /// identifiers are compared as they are. A marker this release can't use makes every context and
+    /// segment rule not match, whatever its comparer; attribute rules still work.
+    /// </summary>
+    public Rule? Evaluate(IReadOnlyList<Rule> rules, Context context, IdentifierHash? identifierHash)
     {
         foreach (var rule in rules)
         {
-            if (EvaluateRule(rule, context))
+            if (EvaluateRule(rule, context, identifierHash))
             {
                 return rule;
             }
@@ -29,26 +39,26 @@ public sealed class RuleEngine
         return null;
     }
 
-    private bool EvaluateRule(Rule rule, Context context)
+    private bool EvaluateRule(Rule rule, Context context, IdentifierHash? identifierHash)
     {
         if (rule.Clauses is { Count: > 0 })
         {
-            return rule.Clauses.All(clause => EvaluateClause(clause, context));
+            return rule.Clauses.All(clause => EvaluateClause(clause, context, identifierHash));
         }
 
         if (rule.Criteria is not null)
         {
-            return EvaluateClause(rule.Criteria, context);
+            return EvaluateClause(rule.Criteria, context, identifierHash);
         }
 
         return true;
     }
 
-    private bool EvaluateClause(RuleCondition clause, Context context)
+    private bool EvaluateClause(RuleCondition clause, Context context, IdentifierHash? identifierHash)
     {
         if (clause.Attribute is "context" or "segment")
         {
-            return EvaluateContextClause(clause, context);
+            return EvaluateContextClause(clause, context, identifierHash);
         }
 
         var attribute = context.GetAttribute(clause.Attribute);
@@ -91,11 +101,26 @@ public sealed class RuleEngine
         return EvaluatePositiveOrNegated(baseOperator, negate, attributeValues, clauseValues);
     }
 
-    private bool EvaluateContextClause(RuleCondition clause, Context context)
+    private bool EvaluateContextClause(RuleCondition clause, Context context, IdentifierHash? identifierHash)
     {
+        // Whether there is an identifier is decided on the raw value, before it is hashed.
         if (string.IsNullOrEmpty(context.Identifier))
         {
             return false;
+        }
+
+        var identifier = context.Identifier;
+        if (identifierHash is not null)
+        {
+            // The file lists digests. If this release can't make them, or the comparer is one that
+            // doesn't compare identifiers whole, there is nothing to compare: guessing at raw
+            // comparison would serve the wrong values, so nothing matches (notequal and notin included).
+            if (!identifierHash.IsUsable || !IsMembershipOperator(clause.Operator))
+            {
+                return false;
+            }
+
+            identifier = identifierHash.Digest(identifier);
         }
 
         var targets = ToContextTargets(clause.Value);
@@ -121,7 +146,7 @@ public sealed class RuleEngine
             // The negated operator is the exact opposite, including when no target applies to
             // the context's type.
             return hasTargets
-                && matchingTargets.Contains(context.Identifier, StringComparer.Ordinal) == matchesListed;
+                && matchingTargets.Contains(identifier, StringComparer.Ordinal) == matchesListed;
         }
 
         // Every other operator needs a target that applies to the context.
@@ -131,8 +156,10 @@ public sealed class RuleEngine
         }
 
         var (baseOperator, negate) = SplitNegation(clause.Operator);
-        return EvaluatePositiveOrNegated(baseOperator, negate, new[] { context.Identifier }, matchingTargets);
+        return EvaluatePositiveOrNegated(baseOperator, negate, new[] { identifier }, matchingTargets);
     }
+
+    private static bool IsMembershipOperator(string @operator) => @operator is "equal" or "in" or "notequal" or "notin";
 
     /// <summary>Whether every entry of a segment rule's value can be read as a member.</summary>
     private static bool IsMemberList(object? value) => value switch
