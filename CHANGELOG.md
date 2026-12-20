@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Zenmanage.AspNetCore 2.2.0] - 2026-12-20
+
+### Changed
+- Rebuilt against Zenmanage 2.2.0, so it picks up the changes below. There is no change to this package's own code.
+
+## [2.2.0] - 2026-12-20
+
 ### Added
 - The SDK now matches hashed identifiers. When a rules file carries an `identifier_hash` marker, the context and segment rules in it list digests instead of raw identifiers, and the SDK hashes the identifier of the context you evaluate for (SHA-256 of the salt, a colon and the identifier, as lowercase hex) before it compares. A file without the marker is evaluated as before. Rollouts still bucket on the raw identifier. A context with no identifier still matches no context or segment rule. A marker the SDK can't use (another algorithm, or no usable salt) makes every context and segment rule not match, `notequal` and `notin` included, and logs one warning each time rules are loaded; attribute rules, rollouts and flag values still work. Without this, identifier rules stop matching once Zenmanage serves hashed rules files to this SDK. (ZEN-2252)
 - `RuleEngine.Evaluate(rules, context, identifierHash)`, the `IdentifierHash` type, and `RulesResponse.IdentifierHash`.
