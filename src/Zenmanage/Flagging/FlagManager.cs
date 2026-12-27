@@ -153,7 +153,9 @@ public sealed class FlagManager : IFlagManager
             await EnsureRulesLoadedAsync(cancellationToken).ConfigureAwait(false);
             return rules ?? LoadedRules.None;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        // A timeout, such as one in a custom cache, can be an OperationCanceledException too, so only
+        // the caller's own cancellation is let through.
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "Failed to load rules, falling back to configured defaults");
             return LoadedRules.None;
