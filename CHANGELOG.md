@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A rules request that times out no longer throws `TaskCanceledException` from `SingleAsync()` or `AllAsync()`. It is a failed attempt like any other: it is retried, up to 3 attempts, and then your defaults are used. This includes a timeout set on an `HttpClient` you supply. `RefreshRulesAsync()` throws `FetchRulesException` and keeps the rules it had. Cancelling the token you pass still throws `OperationCanceledException`, with no further attempts.
+- A custom `IZenmanageCache` that times out while the rules are loaded no longer throws from `SingleAsync()` or `AllAsync()`. Your defaults are used, as for any other cache error.
+
+### Changed
+- Each rules request is now limited to 10 seconds, the one to the API and the one to the CDN separately. There was no limit of the SDK's own, so a stalled request could take 100 seconds, the `HttpClient` default. If the API never answers, an evaluation that has to load the rules gets your default after about 30 seconds, once 3 attempts have timed out. A shorter `Timeout` on an `HttpClient` you supply still applies; a longer one no longer extends a rules request.
+
 ## [Zenmanage.AspNetCore 2.2.0] - 2026-12-20
 
 ### Changed

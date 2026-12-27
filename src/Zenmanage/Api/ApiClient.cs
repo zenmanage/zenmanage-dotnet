@@ -51,6 +51,9 @@ public class ApiClient : IDisposable
         CreateApiRequest(HttpMethod.Get, RulesPath).Dispose();
     }
 
+    /// <summary>How long one request for the rules may take, to the API or to the CDN.</summary>
+    internal TimeSpan RulesTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>How long one attempt to send a usage report may take.</summary>
     internal TimeSpan UsageTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
@@ -77,8 +80,12 @@ public class ApiClient : IDisposable
 
     /// <summary>
     /// Fetches metadata from the API and then loads the rules payload from the CDN URL.
-    /// A 401, 403 or 404 from either fails at once; other failures get 3 attempts.
+    /// A 401, 403 or 404 from either fails at once; other failures get 3 attempts. Each request is
+    /// limited to 10 seconds, and one that takes longer is a failed attempt.
     /// </summary>
+    /// <exception cref="FetchRulesException">The rules could not be fetched, a timeout included.</exception>
+    /// <exception cref="InvalidRulesException">The API or the CDN answered with something other than rules.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public virtual async Task<RulesResponse> GetRulesAsync(CancellationToken cancellationToken = default)
     {
         Exception? lastError = null;
@@ -98,17 +105,7 @@ public class ApiClient : IDisposable
                 using var request = new HttpRequestMessage(HttpMethod.Get, cdnUrl);
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-                using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new FetchRulesException($"CDN request failed with status {(int)response.StatusCode}")
-                    {
-                        StatusCode = response.StatusCode,
-                    };
-                }
-
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                var rules = await JsonSerializer.DeserializeAsync<RulesResponse>(stream, Serialization.JsonOptions, cancellationToken).ConfigureAwait(false);
+                var rules = await SendRulesRequestAsync<RulesResponse>(request, "CDN", cancellationToken).ConfigureAwait(false);
 
                 if (rules is null || string.IsNullOrWhiteSpace(rules.Version) || rules.Flags is null)
                 {
@@ -128,8 +125,12 @@ public class ApiClient : IDisposable
                 logger.LogWarning(exception, "Failed to fetch rules, not retrying");
                 throw;
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (Exception exception)
             {
+                // A timed-out request is an OperationCanceledException too when the limit was the
+                // HttpClient's own, so the caller's token tells the two apart, not the type.
+                cancellationToken.ThrowIfCancellationRequested();
+
                 lastError = exception;
                 logger.LogWarning(exception, "Failed to fetch rules (attempt {Attempt}/{MaxRetries})", attempt + 1, MaxRetries);
             }
@@ -256,18 +257,7 @@ public class ApiClient : IDisposable
     private async Task<string> GetCdnRulesUrlAsync(CancellationToken cancellationToken)
     {
         using var request = CreateApiRequest(HttpMethod.Get, RulesPath);
-        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new FetchRulesException($"API metadata request failed with status {(int)response.StatusCode}")
-            {
-                StatusCode = response.StatusCode,
-            };
-        }
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        var metadata = await JsonSerializer.DeserializeAsync<MetadataEnvelope>(stream, Serialization.JsonOptions, cancellationToken).ConfigureAwait(false);
+        var metadata = await SendRulesRequestAsync<MetadataEnvelope>(request, "API metadata", cancellationToken).ConfigureAwait(false);
 
         if (metadata?.Data?.Cdn is null || metadata.Data.Path is null)
         {
@@ -280,6 +270,33 @@ public class ApiClient : IDisposable
         }
 
         return metadata.Data.Cdn + metadata.Data.Path;
+    }
+
+    /// <summary>Sends one request for the rules and reads the answer, all within <see cref="RulesTimeout"/>.</summary>
+    private async Task<T?> SendRulesRequestAsync<T>(HttpRequestMessage request, string name, CancellationToken cancellationToken)
+    {
+        // A token for this request, for the same reasons as in SendUsageReportAsync.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(RulesTimeout);
+
+        try
+        {
+            using var response = await httpClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new FetchRulesException($"{name} request failed with status {(int)response.StatusCode}")
+                {
+                    StatusCode = response.StatusCode,
+                };
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            return await JsonSerializer.DeserializeAsync<T>(stream, Serialization.JsonOptions, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"{name} request took longer than {RulesTimeout.TotalSeconds} seconds", exception);
+        }
     }
 
     // The key is set per request, not as a default header, because the same HttpClient downloads
