@@ -383,7 +383,10 @@ public sealed class RulesTimeoutTests
             _ = AcceptAsync();
         }
 
+        // Plain HTTP is safe here: the server listens on the loopback address only, and only in this test.
+#pragma warning disable S5332
         public string Endpoint => $"http://{listener.LocalEndpoint}";
+#pragma warning restore S5332
 
         public int Connections
         {
