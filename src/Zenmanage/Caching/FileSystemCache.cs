@@ -12,6 +12,8 @@ public sealed class FileSystemCache : IZenmanageCache
     private const string UnfinishedExtension = Extension + ".tmp";
     private const int WindowsSharingViolation = 32;
     private const int WindowsLockViolation = 33;
+    private const int InPlaceAttempts = 20;
+    private static readonly TimeSpan InPlaceRetryDelay = TimeSpan.FromMilliseconds(10);
 
     // On Windows, a file that is open for reading without these can't be replaced or written.
     private const FileShare ShareWithWriters = FileShare.ReadWrite | FileShare.Delete;
@@ -73,8 +75,7 @@ public sealed class FileSystemCache : IZenmanageCache
             var content = JsonSerializer.SerializeToUtf8Bytes(CacheItem.For(value, ttlSeconds, time.GetUtcNow()), JsonOptions);
             if (!await TryReplaceAsync(path, content, cancellationToken).ConfigureAwait(false))
             {
-                await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
-                await stream.WriteAsync(content, cancellationToken).ConfigureAwait(false);
+                await WriteInPlaceAsync(path, content, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -153,6 +154,28 @@ public sealed class FileSystemCache : IZenmanageCache
             }
 
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Writes over the old file, with nobody else in it. Without that, a reader could get the start of one value and the
+    /// end of the other, which can look like a good file. One that reads at that moment finds nothing instead. Reads are
+    /// short, so if one is in the way, this tries again.
+    /// </summary>
+    private static async Task WriteInPlaceAsync(string path, byte[] content, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+                await stream.WriteAsync(content, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (IOException) when (attempt < InPlaceAttempts)
+            {
+                await Task.Delay(InPlaceRetryDelay, cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
