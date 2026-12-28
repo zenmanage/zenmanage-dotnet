@@ -7,10 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Zenmanage.AspNetCore 2.3.0] - 2026-12-28
+
+### Changed
+- Rebuilt against Zenmanage 2.3.0, so it picks up the changes below. There is no change to this package's own code.
+
+## [2.3.0] - 2026-12-28
+
 ### Fixed
 - A rules request that times out no longer throws `TaskCanceledException` from `SingleAsync()` or `AllAsync()`. It is a failed attempt like any other: it is retried, up to 3 attempts, and then the old rules or your defaults are used. This includes a timeout set on an `HttpClient` you supply. `RefreshRulesAsync()` throws `FetchRulesException` and keeps the rules it had. Cancelling the token you pass still throws `OperationCanceledException`.
 - A custom `IZenmanageCache` that times out while the rules are loaded no longer throws from `SingleAsync()` or `AllAsync()`. The rules are loaded from the API, as for any other cache error.
-
 - An outage of the API no longer makes every `SingleAsync()` and `AllAsync()` ask it again, up to three times, and wait for it. After a failed load, evaluations wait 30 seconds before they ask again, or the cache TTL if that is shorter. Until then they use the old rules, or your defaults if there are none. `RefreshRulesAsync()` doesn't wait. (ZEN-1764)
 - A flag manager and every copy made from it with `WithContext()` or `WithDefaults()` share the rules and the load. Before, a copy made before the first load, such as the `IFlagManager` of an ASP.NET Core request, loaded the rules for itself, and calls at the same time each made their own request. A refresh now reaches every copy, and waits for a load in progress before it makes its own request. (ZEN-1764)
 - An application that restarts while the API is down now uses the rules it last saved, also when they are older than the cache TTL. Before, it got your defaults. The API is still asked first, and the saved rules are used only when that fails. This needs a cache that survives a restart, such as `CacheBackend.Filesystem`. (ZEN-1764)
