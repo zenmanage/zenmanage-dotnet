@@ -96,6 +96,10 @@ public sealed class ConfigBuilder
         return this;
     }
 
+    /// <summary>
+    /// How many seconds rules are used before they are loaded again, 3600 unless set. With 0, rules in memory never
+    /// expire by themselves, and a new process asks the API first.
+    /// </summary>
     public ConfigBuilder WithCacheTtl(int ttl)
     {
         cacheTtl = ttl;
@@ -132,6 +136,7 @@ public sealed class ConfigBuilder
         return this;
     }
 
+    /// <summary>Uses a cache of your own in place of a <see cref="CacheBackend"/>. See <see cref="IZenmanageCache"/> for what it gets.</summary>
     public ConfigBuilder WithCache(IZenmanageCache cache)
     {
         customCache = cache;

@@ -92,13 +92,14 @@ public sealed class RulesTimeoutTests
     }
 
     [Fact]
-    public async Task SingleAsync_ThrowsFlagNotFound_WhenEveryAttemptTimesOutAndThereIsNoDefault()
+    public async Task SingleAsync_NamesTheTimeout_WhenEveryAttemptTimesOutAndThereIsNoDefault()
     {
         using var apiClient = Client(Server(Stall.Metadata));
 
         var exception = await Assert.ThrowsAsync<EvaluationException>(() => Flags(apiClient).SingleAsync("plan").WaitAsync(Patience));
 
-        Assert.Equal("Flag not found: plan", exception.Message);
+        Assert.StartsWith("Flag not found: plan (rules failed to load: Failed to fetch rules after 3 attempts: API metadata request took longer than", exception.Message, StringComparison.Ordinal);
+        Assert.IsType<FetchRulesException>(exception.InnerException);
     }
 
     [Fact]
@@ -208,7 +209,7 @@ public sealed class RulesTimeoutTests
     [InlineData(Stall.Metadata, 1)]
     [InlineData(Stall.Cdn, 2)]
     [InlineData(Stall.CdnBody, 2)]
-    public async Task SingleAsync_IsCancelled_AndDoesNotRetry_WhenTheCallerCancelsDuringARequest(Stall stall, int requests)
+    public async Task SingleAsync_IsCancelled_AtOnce_WhenTheCallerCancelsDuringARequest(Stall stall, int requests)
     {
         using var caller = new CancellationTokenSource();
         var handler = Server(stall, onStall: () => caller.CancelAfter(20));
@@ -237,20 +238,22 @@ public sealed class RulesTimeoutTests
     }
 
     [Fact]
-    public async Task SingleAsync_IsCancelled_AndDoesNotRetry_WhenTheCallerCancelsBetweenAttempts()
+    public async Task SingleAsync_IsCancelled_WhenTheCallerCancelsBetweenAttempts_AndTheLoadGoesOnForTheNextCall()
     {
         using var caller = new CancellationTokenSource();
-        var handler = Server(Stall.Metadata);
-        // The wait that follows this message is 100 ms.
-        var logger = new CallbackLogger("Retrying rules fetch", () => caller.CancelAfter(10));
+        var handler = Server(Stall.Metadata, times: 1);
+        var logger = new CallbackLogger("Retrying rules fetch", caller.Cancel);
         using var apiClient = new ApiClient("srv_test", "https://api.zenmanage.com", logger, false, new HttpClient(handler));
-        apiClient.RulesTimeout = ShortTimeout;
+        apiClient.RulesTimeout = TimeSpan.FromMilliseconds(500);
+        var flags = Flags(apiClient);
 
         var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => Flags(apiClient).SingleAsync("plan", "default", caller.Token).WaitAsync(Patience));
+            () => flags.SingleAsync("plan", "default", caller.Token).WaitAsync(Patience));
 
         Assert.Equal(caller.Token, exception.CancellationToken);
-        Assert.Single(handler.Requests);
+        Assert.Equal("live", (await flags.SingleAsync("plan", "default").WaitAsync(Patience)).AsString());
+        // One that timed out, then the metadata and the file: the next call made none of its own.
+        Assert.Equal(3, handler.Requests.Count);
     }
 
     [Theory]

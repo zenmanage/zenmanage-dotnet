@@ -17,7 +17,7 @@ namespace Zenmanage.Tests;
 public sealed class FlagManagerHashedIdentifiersTests
 {
     private const string Salt = IdentifierHashTests.Salt;
-    private const string CacheKey = "zenmanage_rules_v2";
+    private const string CacheKey = "zenmanage_rules_v3";
     private const string Marker = "{\"algorithm\":\"sha256\",\"salt\":\"" + Salt + "\"}";
 
     private static readonly IdentifierHash Hash = new("sha256", Salt);
