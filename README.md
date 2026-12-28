@@ -248,9 +248,9 @@ The cache keeps the rules for 30 days past the TTL, for a restart while the API 
 
 The rules are cached under the key `zenmanage_rules_v3`. Version 2.2.0 used `zenmanage_rules_v2`, and those before it `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once. An application that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL.
 
-When several processes share a cache, a slow load in one of them never puts older rules back over newer ones that another has saved.
+When several processes share a cache, a slow load in one of them doesn't put older rules back over newer ones that another has saved. The SDK checks just before it saves, without a lock, so two that save at the same moment can still end with the older rules until the next load.
 
-A cache that throws, or that takes longer than 10 seconds, doesn't break an evaluation. The SDK logs a warning and goes on without it. A cache or `ILogger` that evaluates a flag while the rules are being loaded gets the old rules, or your default. If it calls `RefreshRulesAsync()` then, that throws. The SDK recognizes such a call by the `ExecutionContext`, so a cache or logger must not wait for one that it makes where that doesn't flow, such as on a thread of its own.
+A cache that throws, or that takes longer than 10 seconds, doesn't break an evaluation. The SDK logs a warning and goes on without it. It can't stop a cache that blocks its thread instead of returning a task, so give a synchronous client a time limit of its own. A cache or `ILogger` that evaluates a flag while the rules are being loaded gets the old rules, or your default. If it calls `RefreshRulesAsync()` then, that throws. The SDK recognizes such a call by the `ExecutionContext`, so a cache or logger must not wait for one that it makes where that doesn't flow, such as on a thread of its own.
 
 ## Usage Reporting
 

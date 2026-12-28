@@ -12,7 +12,8 @@ namespace Zenmanage.Caching;
 /// </para>
 /// <para>
 /// If a cache throws, or takes longer than 10 seconds, the SDK logs a warning and goes on without it. The token it gets
-/// is cancelled after those 10 seconds. It is not the token of a caller, because callers share a load. The calls are
+/// is cancelled after those 10 seconds. It is not the token of a caller, because callers share a load. A cache that
+/// blocks its thread instead of returning a task can't be stopped, so give it a time limit of its own. The calls are
 /// made on the thread pool, without the <c>AsyncLocal</c> values of the caller, such as the current <c>HttpContext</c>.
 /// </para>
 /// <para>

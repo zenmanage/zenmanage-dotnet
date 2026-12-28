@@ -370,6 +370,12 @@ internal sealed class RuleStore
             return;
         }
 
+        if (load.CacheFailed && apiClient.Closed.IsCancellationRequested)
+        {
+            // Disposed while the cache kept the callers waiting. Don't let it do that again.
+            return;
+        }
+
         try
         {
             var entry = JsonSerializer.SerializeToNode(response, Serialization.JsonOptions)!.AsObject();
@@ -428,24 +434,45 @@ internal sealed class RuleStore
         }
     }
 
-    /// <summary>Waits for a call to the cache, but no longer than <see cref="CacheTimeout"/>, whatever it makes of its token.</summary>
+    /// <summary>
+    /// Waits for a call to the cache, whatever it makes of its token, but no longer than <see cref="CacheTimeout"/> or
+    /// until the client is disposed. One that blocks its thread before it returns a task can't be limited: giving it
+    /// another thread would hang an application that has none to spare.
+    /// </summary>
     private async Task<T> WithinLimitAsync<T>(Func<CancellationToken, Task<T>> call)
     {
-        using var limit = new CancellationTokenSource(CacheTimeout);
-        var running = call(limit.Token);
+        // Evaluations after the disposal can still get their rules from the cache.
+        var closed = apiClient.Closed.IsCancellationRequested ? CancellationToken.None : apiClient.Closed;
+        var limit = new CancellationTokenSource(CacheTimeout);
+        Task<T>? running = null;
         try
         {
-            return await running.WaitAsync(limit.Token).ConfigureAwait(false);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, closed);
+            running = call(limit.Token);
+            try
+            {
+                return await running.WaitAsync(stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException exception) when (stop.IsCancellationRequested)
+            {
+                // It can still fail later, with nobody waiting for it any more.
+                _ = running.ContinueWith(
+                    static late => late.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                throw limit.IsCancellationRequested
+                    ? new TimeoutException($"The cache took longer than {CacheTimeout.TotalSeconds} seconds", exception)
+                    : new OperationCanceledException("The client has been disposed", exception);
+            }
         }
-        catch (OperationCanceledException exception) when (limit.IsCancellationRequested)
+        finally
         {
-            // It can still fail later, with nobody waiting for it any more.
-            _ = running.ContinueWith(
-                static late => late.Exception,
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-            throw new TimeoutException($"The cache took longer than {CacheTimeout.TotalSeconds} seconds", exception);
+            // A call that is still running needs its limit.
+            if (running is null or { IsCompleted: true })
+            {
+                limit.Dispose();
+            }
         }
     }
 
@@ -535,7 +562,12 @@ internal sealed class RuleStore
         if (!load.CacheFailed)
         {
             load.CacheFailed = true;
-            logger.LogWarning(exception, "{What}: {Reason}", what, Reason(exception));
+            logger.Log(
+                apiClient.Closed.IsCancellationRequested ? LogLevel.Debug : LogLevel.Warning,
+                exception,
+                "{What}: {Reason}",
+                what,
+                Reason(exception));
         }
     }
 

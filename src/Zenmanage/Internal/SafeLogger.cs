@@ -13,7 +13,16 @@ internal sealed class SafeLogger : ILogger
 
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull
-        => logger.BeginScope(state);
+    {
+        try
+        {
+            return logger.BeginScope(state);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     public bool IsEnabled(LogLevel logLevel)
     {

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Zenmanage.Api;
 using Zenmanage.Exceptions;
 using Zenmanage.Flagging;
+using Zenmanage.Internal;
 using Zenmanage.Tests.Helpers;
 using static Zenmanage.Tests.Helpers.RulesFixtures;
 
@@ -583,6 +584,69 @@ public sealed class SharedLoadTests
         Assert.Equal("v1", await Serve(flags));
         Assert.Equal("v1", await Serve(Start()));
         Assert.Empty(logger.Warnings);
+    }
+
+    [Theory]
+    [InlineData("get")]
+    [InlineData("set")]
+    [InlineData("get and set")]
+    public async Task Dispose_ReleasesWhoeverWaitsForTheCache(string stalled)
+    {
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Stall(CancellationToken cancellationToken)
+        {
+            reached.TrySetResult();
+            return Task.Delay(Timeout.Infinite, CancellationToken.None);
+        }
+
+        var flags = Start();
+        flags.RuleStore.CacheTimeout = TimeSpan.FromHours(1);
+        // A refresh reads the cache only after the API has answered, before it saves.
+        cache.OnGet = stalled.Contains("get", StringComparison.Ordinal) ? Stall : null;
+        cache.OnSet = stalled.Contains("set", StringComparison.Ordinal) ? Stall : null;
+        var refresh = Refresh(flags);
+        await reached.Task.WaitAsync(Patience);
+
+        api.Dispose();
+
+        await refresh;
+        Assert.Equal("v1", await Serve(flags));
+        Assert.Empty(logger.Warnings);
+    }
+
+    [Fact]
+    public async Task Dispose_ReleasesAnEvaluationThatWaitsForTheCache()
+    {
+        var gate = new Gate();
+        cache.OnGet = _ => gate.PassAsync(CancellationToken.None);
+        api.Answer = (_, cancellationToken) => Task.FromCanceled<RulesResponse>(cancellationToken);
+        var flags = Start();
+        flags.RuleStore.CacheTimeout = TimeSpan.FromHours(1);
+        var evaluation = Serve(flags);
+        await gate.Reached;
+
+        api.Dispose();
+
+        Assert.Equal(Default, await evaluation);
+        Assert.Empty(logger.Warnings);
+    }
+
+    [Fact]
+    public void ALoggerWhoseScopesThrow_DoesNotGetInTheWay()
+        => Assert.Null(SafeLogger.Wrap(new LoggerWithoutScopes()).BeginScope("scope"));
+
+    private sealed class LoggerWithoutScopes : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+            => throw new InvalidOperationException("no scopes");
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            // Only its scopes matter here.
+        }
     }
 
     [Fact]
