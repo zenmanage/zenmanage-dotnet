@@ -28,6 +28,11 @@ public sealed class RulesStressTests
 
     private static readonly TimeSpan Duration = TimeSpan.FromSeconds(3);
 
+    // A slow machine gets more time to make every kind of event happen.
+    private static readonly TimeSpan LongestDuration = TimeSpan.FromSeconds(9);
+
+    private readonly Stopwatch timer = Stopwatch.StartNew();
+
     private readonly ConcurrentQueue<string> problems = new();
     private int loading;
 
@@ -68,19 +73,21 @@ public sealed class RulesStressTests
         var flags = Manager(api, new InMemoryCache(time), time, ShortTtl);
         IFlagManager[] managers = [flags, .. CopiesOf(flags)];
 
-        var timer = Stopwatch.StartNew();
+        bool EnoughHappened()
+            => evaluated > 1000 && waited > 20 && refreshed > 20 && failed > 20 && cancelled > 20 && api.Requests > 50;
+
         var work = Enumerable.Range(0, Tasks).Select(number => Task.Run(async () =>
         {
-            while (timer.Elapsed < Duration)
+            while (timer.Elapsed < Duration || (!EnoughHappened() && timer.Elapsed < LongestDuration))
             {
                 await Act(managers[number % managers.Length], api);
             }
         })).ToArray();
-        await Task.WhenAll(work).WaitAsync(Duration + Patience);
+        await Task.WhenAll(work).WaitAsync(LongestDuration + Patience);
 
         Assert.Empty(problems.Distinct().Take(10));
         var counts = $"{evaluated} evaluated, {waited} waited, {refreshed} refreshed, {failed} failed, {cancelled} cancelled, {api.Requests} requests";
-        Assert.True(evaluated > 1000 && waited > 20 && refreshed > 20 && failed > 20 && cancelled > 20 && api.Requests > 50, $"too little happened: {counts}");
+        Assert.True(EnoughHappened(), $"too little happened: {counts}");
     }
 
     [Fact]
@@ -102,6 +109,9 @@ public sealed class RulesStressTests
         Assert.Equal(1, api.Requests);
     }
 
+    /// <summary>Only half of the time: many refreshes in a row keep the rules so new that no evaluation has to load them.</summary>
+    private bool IsTimeToRefresh => timer.ElapsedMilliseconds / 100 % 2 == 0;
+
     private static Task Pause() => Random.Shared.Next(3) == 0 ? Task.Delay(1) : Task.Run(() => Thread.SpinWait(Random.Shared.Next(5000)));
 
     private async Task Act(IFlagManager flags, FakeApi api)
@@ -114,7 +124,7 @@ public sealed class RulesStressTests
 
         try
         {
-            if (Random.Shared.Next(100) == 0)
+            if (IsTimeToRefresh && Random.Shared.Next(100) == 0)
             {
                 await RefreshAndCheck(flags, api, caller.Token);
             }
