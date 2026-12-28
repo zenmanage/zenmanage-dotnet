@@ -9,4 +9,9 @@ public sealed class EvaluationException : ZenmanageException
         : base(message)
     {
     }
+
+    internal EvaluationException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
 }

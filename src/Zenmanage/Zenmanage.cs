@@ -37,7 +37,9 @@ public sealed class Zenmanage : IZenmanageClient
     public IFlagManager Flags() => flagManager;
 
     /// <summary>
-    /// Waits up to 10 seconds for usage reports still being sent, then releases the client.
+    /// Waits up to 10 seconds for usage reports still being sent, then releases the client. If the SDK made its own
+    /// <see cref="HttpClient"/>, a load of the rules in progress ends, and whoever waits for it gets the old rules or the
+    /// defaults.
     /// </summary>
     public void Dispose() => apiClient.Dispose();
 

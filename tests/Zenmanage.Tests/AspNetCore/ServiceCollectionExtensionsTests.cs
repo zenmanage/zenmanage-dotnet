@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Zenmanage.AspNetCore;
 using Zenmanage.Flagging;
@@ -85,5 +86,52 @@ public class ServiceCollectionExtensionsTests
 
         // Within the same scope the same instance should be returned
         Assert.Same(flags1, flags2);
+    }
+
+    [Fact]
+    public async Task AddZenmanage_RequestsShareOneLoad_AlsoWhenTheirFlagManagersAreMadeBeforeIt()
+    {
+        var gate = new Helpers.Gate();
+        var requests = 0;
+        var handler = new Helpers.TestHttpMessageHandler(async (request, cancellationToken) =>
+        {
+            Interlocked.Increment(ref requests);
+            await gate.PassAsync(cancellationToken);
+            return Helpers.TestHttpMessageHandler.Json(request.RequestUri!.Host == "cdn.example.test"
+                ? Helpers.RulesFixtures.Entry("live")
+                : """{"data":{"cdn":"https://cdn.example.test","path":"/flags.json"}}""");
+        });
+        var services = new ServiceCollection();
+        services.AddZenmanage(builder => builder
+            .WithEnvironmentToken("srv_test_token")
+            .WithUsageReporting(false)
+            .WithHttpClientFactory(() => new HttpClient(handler)));
+        await using var provider = services.BuildServiceProvider();
+        var accessor = provider.GetRequiredService<IHttpContextAccessor>();
+
+        // Two requests, each with a context of its own, so each has a copy of the manager.
+        var scopes = new List<IServiceScope>();
+        var managers = new List<IFlagManager>();
+        foreach (var user in new[] { "alice", "bob" })
+        {
+            var scope = provider.CreateScope();
+            scopes.Add(scope);
+            accessor.HttpContext = new DefaultHttpContext
+            {
+                RequestServices = scope.ServiceProvider,
+                Items = { [ZenmanageMiddleware.ContextItemKey] = Contexting.Context.Single("user", user) },
+            };
+            managers.Add(scope.ServiceProvider.GetRequiredService<IFlagManager>());
+        }
+
+        Assert.NotSame(managers[0], managers[1]);
+        var calls = managers.Select(flags => Helpers.RulesFixtures.Serve(flags)).ToArray();
+        await gate.Reached;
+        gate.Open();
+
+        Assert.Equal(["live", "live"], await Task.WhenAll(calls));
+        // One for the metadata and one for the file.
+        Assert.Equal(2, requests);
+        scopes.ForEach(scope => scope.Dispose());
     }
 }

@@ -8,6 +8,15 @@ namespace Zenmanage.Caching;
 public sealed class InMemoryCache : IZenmanageCache
 {
     private readonly ConcurrentDictionary<string, CacheItem> cache = new();
+    private readonly TimeProvider time;
+
+    public InMemoryCache()
+        : this(TimeProvider.System)
+    {
+    }
+
+    /// <summary>With another clock, for tests.</summary>
+    internal InMemoryCache(TimeProvider time) => this.time = time;
 
     public Task<string?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
@@ -18,9 +27,10 @@ public sealed class InMemoryCache : IZenmanageCache
             return Task.FromResult<string?>(null);
         }
 
-        if (item.IsExpired(DateTimeOffset.UtcNow))
+        if (item.IsExpired(time.GetUtcNow()))
         {
-            cache.TryRemove(key, out _);
+            // Only this item: another thread may have just replaced it.
+            cache.TryRemove(KeyValuePair.Create(key, item));
             return Task.FromResult<string?>(null);
         }
 
@@ -30,8 +40,7 @@ public sealed class InMemoryCache : IZenmanageCache
     public Task SetAsync(string key, string value, int ttlSeconds, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        DateTimeOffset? expiresAt = ttlSeconds <= 0 ? null : DateTimeOffset.UtcNow.AddSeconds(ttlSeconds);
-        cache[key] = new CacheItem(value, expiresAt);
+        cache[key] = CacheItem.For(value, ttlSeconds, time.GetUtcNow());
         return Task.CompletedTask;
     }
 

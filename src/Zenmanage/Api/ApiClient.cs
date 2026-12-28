@@ -29,6 +29,9 @@ public class ApiClient : IDisposable
     private readonly string environmentToken;
     private readonly SemaphoreSlim usageSlots = new(MaxConcurrentUsageReports);
 
+    // Never disposed: it has no timer, and a load can still read its token.
+    private readonly CancellationTokenSource closed = new();
+
     public ApiClient(
         string environmentToken,
         string apiEndpoint,
@@ -37,7 +40,7 @@ public class ApiClient : IDisposable
         HttpClient? httpClient = null,
         string? clientAgent = null)
     {
-        this.logger = logger;
+        this.logger = logger = SafeLogger.Wrap(logger);
         this.enableUsageReporting = enableUsageReporting;
         this.environmentToken = environmentToken;
         PendingReports = new UsageReportQueue(logger);
@@ -63,6 +66,12 @@ public class ApiClient : IDisposable
     internal UsageReportQueue PendingReports { get; }
 
     /// <summary>
+    /// Cancelled when this instance is disposed and takes its <see cref="HttpClient"/> with it: no rules can be
+    /// fetched from then on. An externally-supplied client goes on working, so this stays as it is.
+    /// </summary>
+    internal CancellationToken Closed => closed.Token;
+
+    /// <summary>
     /// Waits up to 10 seconds for usage reports still being sent, then disposes the underlying
     /// <see cref="HttpClient"/>, but only when this instance created it itself (no external client
     /// or factory was supplied) — an externally-supplied client remains the caller's responsibility
@@ -70,6 +79,13 @@ public class ApiClient : IDisposable
     /// </summary>
     public void Dispose()
     {
+        if (ownsHttpClient)
+        {
+            // Before the wait below, so nobody waits for a load that can't be used. Async, so what the
+            // load does next doesn't run here.
+            _ = closed.CancelAsync();
+        }
+
         PendingReports.Close(FlushTimeout);
 
         if (ownsHttpClient)

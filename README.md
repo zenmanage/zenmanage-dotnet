@@ -200,6 +200,58 @@ Supported environment variables:
 - `ZENMANAGE_ENABLE_USAGE_REPORTING`
 - `ZENMANAGE_API_ENDPOINT`
 
+`WithCacheTtl()` is in seconds, an hour unless you set it. With 0, rules in memory never expire by themselves, and a new process asks the API first.
+
+The cache backends are:
+
+- `Memory`: the default. It is empty after a restart.
+- `Filesystem`: survives a restart. Several processes can share a directory.
+- `Null`: nothing is saved. The rules stay in memory, and each new process loads them from the API.
+
+`WithCache()` takes an `IZenmanageCache` of your own. See [What the Cache Keeps](#what-the-cache-keeps) for what it gets.
+
+## Loading the Rules
+
+The first evaluation loads the rules, and the first one after the cache TTL loads them again. Rules that come from the cache are used for the rest of their TTL.
+
+The call that starts a load waits until it is done. During a reload, all other calls use the old rules and don't wait. There is never more than one load at a time.
+
+A flag manager and every copy made from it with `WithContext()` or `WithDefaults()` share the rules, so one load or refresh serves them all. That includes the `IFlagManager` of each ASP.NET Core request.
+
+`RefreshRulesAsync()` always asks the API, with a request made after you called it. If a load is in progress, it waits for that one first. Calls that wait at the same time share one request.
+
+```csharp
+await zenmanage.Flags().RefreshRulesAsync();
+```
+
+### When the API Can't Be Reached
+
+- Flags keep the values they had. If there are no rules yet, `SingleAsync()` serves your default and `AllAsync()` returns the entries of your `DefaultsCollection`. Only `SingleAsync()` for a flag with no default throws `EvaluationException`, as it does for any missing flag. Its message says why the rules failed to load, and `InnerException` is that error.
+- After a failed load, no evaluation asks the API again for 30 seconds, or for the cache TTL if that is shorter. `RefreshRulesAsync()` doesn't wait. If it fails it throws `FetchRulesException`, or `InvalidRulesException` for an answer that isn't a rules file. Your flags keep the rules they had, and the 30 seconds start again.
+- Each failed load logs one warning to your `ILogger`. It gives the reason, and says if the old rules or your defaults are served. Each of its attempts also logs `Failed to fetch rules`.
+- An application that restarts uses the rules it last saved, also if they are older than the cache TTL. The API is still asked first. This needs a cache that survives a restart, such as `Filesystem`.
+- The call that tries again waits for the result. If the API accepts connections but never answers, that takes about 30 seconds: three tries of 10 seconds.
+
+### Cancellation
+
+A load belongs to no single caller. If you cancel the token you passed, your call stops waiting at once with `OperationCanceledException`, and the load goes on for the other callers and for the next call. That is not a failed load: nothing is logged and there is no wait. A token that is already cancelled starts no load, and an evaluation that has rules in memory still uses them.
+
+The load doesn't see the `AsyncLocal` values of the call that started it, such as the current `HttpContext` or `Activity`. A custom cache, a logger or an `HttpClient` handler can't rely on them.
+
+After `Dispose()`, flags keep serving the rules they have, or your defaults. If the SDK made its own `HttpClient`, calls that were waiting for a load return at once. One that you supplied with `WithHttpClientFactory()` stays yours to dispose, and a load that uses it goes on.
+
+### What the Cache Keeps
+
+The cache keeps the rules for 30 days past the TTL, for a restart while the API can't be reached. A custom `IZenmanageCache` gets that longer time as the `ttlSeconds` of `SetAsync()`. It doesn't have to check how old the rules are, because the entry says when the API was asked for them, in the field `zenmanage_asked_at`. An entry without that field, such as a file you put there yourself, counts as new.
+
+**Memcached reads a lifetime of more than 30 days as a date**, and the entry is gone at once. If your cache calls Memcached, pass it the current Unix time plus `ttlSeconds`.
+
+The rules are cached under the key `zenmanage_rules_v3`. Version 2.2.0 used `zenmanage_rules_v2`, and those before it `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once. An application that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL.
+
+When several processes share a cache, a slow load in one of them doesn't put older rules back over newer ones that another has saved. The SDK checks just before it saves, without a lock, so two that save at the same moment can still end with the older rules until the next load.
+
+A cache that throws, or that takes longer than 10 seconds, doesn't break an evaluation. The SDK logs a warning and goes on without it. It can't stop a cache that blocks its thread instead of returning a task, so give a synchronous client a time limit of its own. A cache or `ILogger` that evaluates a flag while the rules are being loaded gets the old rules, or your default. If it calls `RefreshRulesAsync()` then, that throws. The SDK recognizes such a call by the `ExecutionContext`, so a cache or logger must not wait for one that it makes where that doesn't flow, such as on a thread of its own.
+
 ## Usage Reporting
 
 Each `SingleAsync()` call reports that the flag was used. The report is sent in the background, so it never delays or fails an evaluation, and each attempt is limited to 5 seconds.

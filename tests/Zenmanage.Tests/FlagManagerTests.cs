@@ -313,7 +313,7 @@ public sealed class FlagManagerTests
 
         var exception = await Assert.ThrowsAsync<EvaluationException>(() => manager.SingleAsync("missing-flag"));
 
-        Assert.Equal("Flag not found: missing-flag", exception.Message);
+        Assert.Equal("Flag not found: missing-flag (rules failed to load: Simulated API failure)", exception.Message);
     }
 
     [Fact]
