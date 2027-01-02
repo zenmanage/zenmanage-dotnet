@@ -536,7 +536,7 @@ internal sealed class RuleStore
         => others is null
             || (askedAt is not null
                 && (others.AskedAt is null || askedAt > others.AskedAt)
-                && (entryTime is null || entryTime != replacedEntryTime));
+                && (entryTime is null || !entryTime.Equals(replacedEntryTime)));
 
     /// <summary>
     /// What is left of the lifetime of rules from the cache. An entry that doesn't say how old it is counts as new: an
