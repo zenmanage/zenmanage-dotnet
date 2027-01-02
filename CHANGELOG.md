@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Zenmanage.AspNetCore 2.4.0] - 2027-01-02
+
+### Changed
+- Rebuilt against Zenmanage 2.4.0, so it picks up the changes below. There is no change to this package's own code.
+
+## [2.4.0] - 2027-01-02
+
 ### Added
 - Client mode, for apps that run on a user's device. Call `WithRuntimeEnvironment(RuntimeEnvironment.Client)` and use a client key (`cli_`) or a mobile key (`mob_`). Server mode stays the default and takes only server keys. A key that doesn't fit the mode throws a `ConfigurationException`. Client mode caches its rules under a key of its own, `zenmanage_rules_v3_client`. (ZEN-2817)
 - The SDK works in apps that are trimmed or compiled ahead of time, such as with Native AOT. Inline JSON defaults there can be a dictionary, a list or a `JsonElement`. An object of a class of your own throws a `NotSupportedException`. (ZEN-2815)
