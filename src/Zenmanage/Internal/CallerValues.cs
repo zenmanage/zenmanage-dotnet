@@ -74,7 +74,7 @@ internal static class CallerValues
             case string text: writer.WriteStringValue(text); break;
             case char character: writer.WriteStringValue(character.ToString()); break;
             case bool boolean: writer.WriteBooleanValue(boolean); break;
-            case Enum name when enumsAsNames: writer.WriteStringValue(JsonNamingPolicy.CamelCase.ConvertName(name.ToString())); break;
+            case Enum name when enumsAsNames: writer.WriteStringValue(CamelCase(name)); break;
             case Enum number: writer.WriteRawValue(number.ToString("D")); break;
             case byte or sbyte or short or ushort or int or long: writer.WriteNumberValue(Convert.ToInt64(value, CultureInfo.InvariantCulture)); break;
             case uint or ulong: writer.WriteNumberValue(Convert.ToUInt64(value, CultureInfo.InvariantCulture)); break;
@@ -86,6 +86,8 @@ internal static class CallerValues
             case Guid guid: writer.WriteStringValue(guid); break;
             case byte[] bytes: writer.WriteBase64StringValue(bytes); break;
             case IDictionary dictionary: WriteObject(writer, dictionary, keyPolicy, enumsAsNames); break;
+            // ExpandoObject, which isn't an IDictionary.
+            case IEnumerable<KeyValuePair<string, object?>> pairs: WriteObject(writer, pairs.ToDictionary(pair => pair.Key, pair => pair.Value), keyPolicy, enumsAsNames); break;
             case IEnumerable list: WriteArray(writer, list, keyPolicy, enumsAsNames); break;
             default:
                 throw new NotSupportedException(
@@ -98,13 +100,33 @@ internal static class CallerValues
         writer.WriteStartObject();
         foreach (DictionaryEntry entry in dictionary)
         {
-            var name = Convert.ToString(entry.Key, CultureInfo.InvariantCulture) ?? string.Empty;
-            writer.WritePropertyName(keyPolicy?.ConvertName(name) ?? name);
+            writer.WritePropertyName(KeyText(entry.Key, keyPolicy, enumsAsNames));
             WriteValue(writer, entry.Value, keyPolicy, enumsAsNames);
         }
 
         writer.WriteEndObject();
     }
+
+    /// <summary>A key as <see cref="JsonSerializer"/> writes it, which renames only those that are text or an enum.</summary>
+    private static string KeyText(object key, JsonNamingPolicy? keyPolicy, bool enumsAsNames)
+    {
+        switch (key)
+        {
+            case string text:
+                return keyPolicy?.ConvertName(text) ?? text;
+            case Enum member:
+                var names = (enumsAsNames ? CamelCase(member) : member.ToString()).Split(", ");
+                return string.Join(", ", names.Select(name => keyPolicy?.ConvertName(name) ?? name));
+            case DateTime or DateTimeOffset:
+                return Parse(ToBytes(key, keyPolicy: null, enumsAsNames: false)).GetString()!;
+            default:
+                return Convert.ToString(key, CultureInfo.InvariantCulture)!;
+        }
+    }
+
+    /// <summary>The name of an enum value. One that combines several flags has a name for each, such as <c>read, writeAll</c>.</summary>
+    private static string CamelCase(Enum value)
+        => string.Join(", ", value.ToString().Split(", ").Select(JsonNamingPolicy.CamelCase.ConvertName));
 
     private static void WriteArray(Utf8JsonWriter writer, IEnumerable list, JsonNamingPolicy? keyPolicy, bool enumsAsNames)
     {
