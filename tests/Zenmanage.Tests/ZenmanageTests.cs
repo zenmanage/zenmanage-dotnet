@@ -36,6 +36,26 @@ public sealed class ZenmanageTests
     }
 
     [Fact]
+    public void Constructor_RejectsServerKey_FromADirectlyCreatedClientConfig()
+    {
+        var config = new Config("srv_test") { RuntimeEnvironment = RuntimeEnvironment.Client };
+
+        var exception = Assert.Throws<ConfigurationException>(() => new global::Zenmanage.Zenmanage(config));
+
+        Assert.Contains("server key provided (srv_)", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("cli_test")]
+    [InlineData("mob_test")]
+    public void Constructor_AcceptsClientAndMobileKeys_FromADirectlyCreatedClientConfig(string token)
+    {
+        using var sdk = new global::Zenmanage.Zenmanage(new Config(token) { RuntimeEnvironment = RuntimeEnvironment.Client });
+
+        Assert.NotNull(sdk.Flags());
+    }
+
+    [Fact]
     public async Task CustomCache_IsUsedWhenProvided()
     {
         var cache = new InMemoryCache();

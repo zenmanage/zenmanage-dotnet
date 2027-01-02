@@ -24,12 +24,24 @@ dotnet add package Zenmanage
 
 ## Key Compatibility
 
-This SDK is for server applications.
+The key depends on where your application runs:
 
-- Supported: server keys prefixed with `srv_`
-- Not supported: client keys prefixed with `cli_` and mobile keys prefixed with `mob_`. Setting up the SDK with either one throws a `ConfigurationException`.
+| Your app runs on | Mode | Keys |
+|---|---|---|
+| A server you control, such as ASP.NET Core | `RuntimeEnvironment.Server`, the default | Server keys, prefixed with `srv_` |
+| A user's device, such as a Blazor WebAssembly, .NET MAUI or desktop app | `RuntimeEnvironment.Client` | Client keys, prefixed with `cli_`, and mobile keys, prefixed with `mob_` |
 
-Don't ship a server key in an app that runs on your users' devices, such as a Blazor WebAssembly, .NET MAUI or desktop app. Anyone who has the app can extract it.
+Setting up the SDK with a key that doesn't fit the mode throws a `ConfigurationException`.
+
+**Don't ship a server key in an app that runs on your users' devices.** Anyone who has the app can extract it, and it reads every flag in the environment. A client or mobile key reads only the flags you made available to client or mobile apps.
+
+```csharp
+var zenmanage = new Zenmanage.Zenmanage(
+    ConfigBuilder.Create()
+        .WithRuntimeEnvironment(RuntimeEnvironment.Client)
+        .WithEnvironmentToken("cli_your_client_key_here")
+        .Build());
+```
 
 ## Get Started
 

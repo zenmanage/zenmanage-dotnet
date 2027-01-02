@@ -20,7 +20,7 @@ public sealed class Zenmanage : IZenmanageClient
     public Zenmanage(Config config)
     {
         // A Config created directly skips ConfigBuilder.Build(), so the key type is checked here too.
-        ConfigBuilder.RejectUnsupportedKeyType(config.EnvironmentToken);
+        ConfigBuilder.RejectUnsupportedKeyType(config.EnvironmentToken, config.RuntimeEnvironment);
 
         var logger = config.Logger ?? NullLogger.Instance;
         var cache = CreateCache(config);
