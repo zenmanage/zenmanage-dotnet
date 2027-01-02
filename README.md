@@ -258,7 +258,7 @@ The cache keeps the rules for 30 days past the TTL, for a restart while the API 
 
 **Memcached reads a lifetime of more than 30 days as a date**, and the entry is gone at once. If your cache calls Memcached, pass it the current Unix time plus `ttlSeconds`.
 
-The rules are cached under the key `zenmanage_rules_v3`. Version 2.2.0 used `zenmanage_rules_v2`, and those before it `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once. An application that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL.
+The rules are cached under the key `zenmanage_rules_v3`, or `zenmanage_rules_v3_client` in client mode, so an app that changes from a server key to a client key doesn't keep the server's rules. Version 2.2.0 used `zenmanage_rules_v2`, and those before it `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once. An application that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL.
 
 When several processes share a cache, a slow load in one of them doesn't put older rules back over newer ones that another has saved. The SDK checks just before it saves, without a lock, so two that save at the same moment can still end with the older rules until the next load.
 

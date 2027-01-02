@@ -33,6 +33,12 @@ internal sealed class RuleStore
     /// </summary>
     internal const string CacheKey = "zenmanage_rules_v3";
 
+    /// <summary>
+    /// The key in client mode. A client or mobile key reads only some of the flags, so its rules and those of a server
+    /// key must not take each other's place, such as in an app that changes from one key to the other.
+    /// </summary>
+    internal const string ClientCacheKey = "zenmanage_rules_v3_client";
+
     /// <summary>The field of a cache entry with the time the API was asked for the rules, in Unix seconds.</summary>
     internal const string AskedAtField = "zenmanage_asked_at";
 
@@ -51,6 +57,7 @@ internal sealed class RuleStore
 
     private readonly ApiClient apiClient;
     private readonly IZenmanageCache cache;
+    private readonly string cacheKey;
     private readonly ILogger logger;
     private readonly TimeProvider time;
     private readonly int cacheTtlSeconds;
@@ -63,10 +70,11 @@ internal sealed class RuleStore
     private volatile RulesState state = RulesState.Initial;
     private Load lastLoad = Load.None;
 
-    public RuleStore(ApiClient apiClient, IZenmanageCache cache, int cacheTtlSeconds, ILogger logger, TimeProvider time)
+    public RuleStore(ApiClient apiClient, IZenmanageCache cache, int cacheTtlSeconds, ILogger logger, TimeProvider time, string cacheKey = CacheKey)
     {
         this.apiClient = apiClient;
         this.cache = cache;
+        this.cacheKey = cacheKey;
         this.cacheTtlSeconds = cacheTtlSeconds;
         this.logger = logger;
         this.time = time;
@@ -384,7 +392,7 @@ internal sealed class RuleStore
             var ttl = (int)Math.Min(Math.Max(cacheTtlSeconds, 0L) + KeepExpiredSeconds, int.MaxValue);
             await WithinLimitAsync(async limit =>
             {
-                await NotNull(cache.SetAsync(CacheKey, value, ttl, limit)).ConfigureAwait(false);
+                await NotNull(cache.SetAsync(cacheKey, value, ttl, limit)).ConfigureAwait(false);
                 return true;
             }).ConfigureAwait(false);
         }
@@ -405,7 +413,7 @@ internal sealed class RuleStore
         string? cached;
         try
         {
-            cached = await WithinLimitAsync(limit => NotNull(cache.GetAsync(CacheKey, limit))).ConfigureAwait(false);
+            cached = await WithinLimitAsync(limit => NotNull(cache.GetAsync(cacheKey, limit))).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

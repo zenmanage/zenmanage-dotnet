@@ -19,8 +19,17 @@ public sealed class Zenmanage : IZenmanageClient
 
     public Zenmanage(Config config)
     {
-        // A Config created directly skips ConfigBuilder.Build(), so the key type is checked here too.
-        ConfigBuilder.RejectUnsupportedKeyType(config.EnvironmentToken, config.RuntimeEnvironment);
+        // A Config created directly skips ConfigBuilder.Build(), so the key is checked here too.
+        var isClient = config.RuntimeEnvironment == RuntimeEnvironment.Client;
+        if (isClient)
+        {
+            ConfigBuilder.ValidateEnvironmentToken(config.EnvironmentToken, config.RuntimeEnvironment);
+        }
+        else
+        {
+            // Not the whole check: a server Config with a key of an unknown format has always been let through.
+            ConfigBuilder.RejectUnsupportedKeyType(config.EnvironmentToken, config.RuntimeEnvironment);
+        }
 
         var logger = config.Logger ?? NullLogger.Instance;
         var cache = CreateCache(config);
@@ -28,7 +37,7 @@ public sealed class Zenmanage : IZenmanageClient
         apiClient = new ApiClient(config.EnvironmentToken, config.ApiEndpoint, logger, config.EnableUsageReporting, httpClient, config.ClientAgent);
         var ruleEngine = new RuleEngine();
 
-        flagManager = new FlagManager(apiClient, cache, ruleEngine, config.CacheTtl, logger);
+        flagManager = new FlagManager(apiClient, cache, ruleEngine, config.CacheTtl, logger, TimeProvider.System, isClient ? RuleStore.ClientCacheKey : RuleStore.CacheKey);
     }
 
     /// <summary>

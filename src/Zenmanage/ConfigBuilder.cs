@@ -219,7 +219,8 @@ public sealed class ConfigBuilder
 
         var isClient = runtime == RuntimeEnvironment.Client;
         var isServerKey = prefix == ServerKeyPrefix;
-        if (keyType is null || isClient != isServerKey)
+        var fits = isClient ? !isServerKey : isServerKey;
+        if (keyType is null || fits)
         {
             return;
         }
@@ -229,7 +230,8 @@ public sealed class ConfigBuilder
             : $"Unsupported key type for a server app: {keyType} key provided ({prefix}). Use a server key ({ServerKeyPrefix}...), or set RuntimeEnvironment.Client if the app runs on a user's device.");
     }
 
-    private static void ValidateEnvironmentToken(string token, RuntimeEnvironment runtime)
+    /// <summary>Throws for any key that doesn't fit where the application runs, one of an unknown format included.</summary>
+    internal static void ValidateEnvironmentToken(string? token, RuntimeEnvironment runtime)
     {
         RejectUnsupportedKeyType(token, runtime);
 
