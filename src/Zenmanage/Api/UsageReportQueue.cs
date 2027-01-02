@@ -20,7 +20,7 @@ internal sealed class UsageReportQueue
     private readonly CancellationTokenSource abandoned = new();
     private readonly ILogger logger;
     private TaskCompletionSource drained = new();
-    private int unsent;
+    private readonly HashSet<Task> unsent = new();
     private bool closed;
 
     // One handler for every client: with one each, they would wait one after another.
@@ -57,22 +57,25 @@ internal sealed class UsageReportQueue
     /// </summary>
     public void Add(string key, Func<CancellationToken, Task> send)
     {
+        var report = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
         {
-            if (closed || unsent >= Capacity)
+            if (closed || unsent.Count >= Capacity)
             {
                 logger.LogDebug("Dropped the usage report for {Key}", key);
                 return;
             }
 
-            if (unsent++ == 0)
+            if (unsent.Count == 0)
             {
                 drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 Unfinished.TryAdd(drained.Task, 0);
             }
+
+            unsent.Add(report.Task);
         }
 
-        _ = SendAsync(key, send);
+        _ = SendAsync(key, send, report);
     }
 
     /// <summary>
@@ -101,13 +104,32 @@ internal sealed class UsageReportQueue
         }
     }
 
+    /// <summary>Waits up to <paramref name="timeout"/> for the reports queued now, not for later ones, and goes on taking new ones.</summary>
+    public async Task FlushAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Task sent;
+        lock (gate)
+        {
+            sent = Task.WhenAll(unsent);
+        }
+
+        try
+        {
+            await sent.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogDebug("Usage reports are still being sent after {Seconds} seconds", timeout.TotalSeconds);
+        }
+    }
+
     /// <summary>Takes no more reports. The task ends once those already queued are sent.</summary>
     private Task StopTaking()
     {
         lock (gate)
         {
             closed = true;
-            return unsent == 0 ? Task.CompletedTask : drained.Task;
+            return unsent.Count == 0 ? Task.CompletedTask : drained.Task;
         }
     }
 
@@ -117,7 +139,7 @@ internal sealed class UsageReportQueue
         abandoned.Cancel();
     }
 
-    private async Task SendAsync(string key, Func<CancellationToken, Task> send)
+    private async Task SendAsync(string key, Func<CancellationToken, Task> send, TaskCompletionSource report)
     {
         try
         {
@@ -132,12 +154,15 @@ internal sealed class UsageReportQueue
         {
             lock (gate)
             {
-                if (--unsent == 0)
+                unsent.Remove(report.Task);
+                if (unsent.Count == 0)
                 {
                     Unfinished.TryRemove(drained.Task, out _);
                     drained.SetResult();
                 }
             }
+
+            report.SetResult();
         }
     }
 }
