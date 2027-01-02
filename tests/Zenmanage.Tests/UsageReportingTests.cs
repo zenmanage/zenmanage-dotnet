@@ -144,6 +144,40 @@ public sealed class UsageReportingTests
         }
     }
 
+    [Fact]
+    public async Task FlushAsync_WaitsForQueuedReports_AndTakesNewOnes()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var handler = new TestHttpMessageHandler((_, _) => answer.Task);
+        using var apiClient = Client(handler);
+        await Flags(apiClient).SingleAsync("missing-flag", true);
+        await ReportsArriveAsync(handler, 1);
+
+        var flush = apiClient.PendingReports.FlushAsync(Patience, CancellationToken.None);
+
+        Assert.False(flush.IsCompleted);
+        answer.SetResult(new HttpResponseMessage(HttpStatusCode.Accepted));
+        await flush;
+        await Flags(apiClient).SingleAsync("missing-flag", true);
+        await ReportsArriveAsync(handler, 2);
+    }
+
+    [Fact]
+    public async Task FlushAsync_GivesUpQuietlyAfterItsTimeout_AndWhenItIsCancelled()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var handler = new TestHttpMessageHandler((_, _) => answer.Task);
+        using var apiClient = Client(handler);
+        await apiClient.PendingReports.FlushAsync(Patience, CancellationToken.None);
+        await Flags(apiClient).SingleAsync("missing-flag", true);
+
+        await apiClient.PendingReports.FlushAsync(TimeSpan.FromMilliseconds(20), CancellationToken.None);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => apiClient.PendingReports.FlushAsync(Patience, new CancellationToken(canceled: true)));
+
+        answer.SetResult(new HttpResponseMessage(HttpStatusCode.Accepted));
+    }
+
     /// <summary>The thread of a UI must stay free while the reports are sent.</summary>
     [Fact]
     public async Task DisposeAsync_DoesNotBlockTheCaller()

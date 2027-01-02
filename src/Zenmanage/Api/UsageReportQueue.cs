@@ -101,6 +101,25 @@ internal sealed class UsageReportQueue
         }
     }
 
+    /// <summary>Waits up to <paramref name="timeout"/> for the reports queued now, and goes on taking new ones.</summary>
+    public async Task FlushAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Task sent;
+        lock (gate)
+        {
+            sent = unsent == 0 ? Task.CompletedTask : drained.Task;
+        }
+
+        try
+        {
+            await sent.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogDebug("Usage reports are still being sent after {Seconds} seconds", timeout.TotalSeconds);
+        }
+    }
+
     /// <summary>Takes no more reports. The task ends once those already queued are sent.</summary>
     private Task StopTaking()
     {

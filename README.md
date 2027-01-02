@@ -216,6 +216,35 @@ Pass it to the builder with `.WithCache(new LocalStorageCache(services.GetRequir
 
 Components of a Blazor Server app run on your server, so they use server mode and a server key.
 
+### .NET MAUI and Desktop Apps
+
+Use client mode, with a mobile key (`mob_`) or a client key (`cli_`). Give the filesystem cache a folder of the app's own, so the app starts with the last rules when there is no connection:
+
+```csharp
+using Zenmanage;
+using Zenmanage.Caching;
+
+// MauiProgram.cs
+builder.Services.AddSingleton(_ => new Zenmanage.Zenmanage(
+    ConfigBuilder.Create()
+        .WithRuntimeEnvironment(RuntimeEnvironment.Client)
+        .WithEnvironmentToken("mob_your_mobile_key_here")
+        .WithCacheBackend(CacheBackend.Filesystem)
+        .WithCacheDirectory(Path.Combine(FileSystem.CacheDirectory, "zenmanage"))
+        .Build()));
+```
+
+In a WPF, Windows Forms, WinUI or Avalonia app, use a folder under `Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)`.
+
+A phone can end an app in the background without disposing anything, and usage reports still being sent are lost. Send them when the app goes to the background:
+
+```csharp
+// App.xaml.cs
+protected override async void OnSleep() => await zenmanage.FlushUsageAsync();
+```
+
+On the UI thread, close the client with `await zenmanage.DisposeAsync()`. `Dispose()` can block it for up to 10 seconds when the connection is bad.
+
 ## Value Types & Cross-Type Coercion
 
 A flag's type is one of `Boolean`, `String`, `Number`, or `Json`. Each has a matching accessor (`AsBool()`, `AsString()`, `AsNumber()`, `AsJson()`), plus `IsEnabled()` for boolean flags specifically.
@@ -328,6 +357,8 @@ using var zenmanage = new Zenmanage.Zenmanage(config);
 ```
 
 `DisposeAsync()` does the same without blocking the thread. Use it on the UI thread of an app. A browser can't block its only thread, so in Blazor WebAssembly `Dispose()` returns at once and the reports go on in the background.
+
+`FlushUsageAsync()` waits for the reports being sent now, also up to 10 seconds, and the client goes on working. Use it when an app goes to the background.
 
 A program that exits without disposing the client waits up to 5 seconds for them. A process that is killed loses them. Up to 10,000 reports can be waiting at once, and any more are dropped.
 
