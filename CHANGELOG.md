@@ -10,6 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `Zenmanage.AspNetCore`: the rules can be kept in an `IDistributedCache`, such as Redis, so several servers or processes share them. Use `WithDistributedCache()` on the builder, or pass a `DistributedRulesCache` to `WithCache()`. The app registers the distributed cache itself, and the packages have no new dependency. (ZEN-1067)
 - `Zenmanage.AspNetCore`: an `AddZenmanage()` overload whose callback also gets the `IServiceProvider`, so it can use other services of the app. (ZEN-1067)
+
+### Changed
+- The rules are cached under a new key, `zenmanage_dotnet_rules_v1_<hash>`, with a hash of the API endpoint and the environment token. It replaces `zenmanage_rules_v3`, and `zenmanage_rules_v3_client` in client mode. Several environments can now share one cache. **The first load after upgrading asks the API**, and rules that an older version saved aren't used if it can't be reached. That includes client apps that save their rules on the device: the first start after the upgrade needs a connection, or serves your defaults. The old entry is not deleted. If your own code reads, writes or deletes the cached rules by name, use the new key. (ZEN-1067)
+- A cache that can't be reached delays a load by up to 10 seconds, no longer 20. When reading the cache fails, saving the rules of that load only gets what is left of the 10 seconds. (ZEN-1067)
+
+## [Zenmanage.AspNetCore 2.4.0] - 2027-01-02
+
+### Changed
+- Rebuilt against Zenmanage 2.4.0, so it picks up the changes below. There is no change to this package's own code.
+
+## [2.4.0] - 2027-01-02
+
+### Added
 - Client mode, for apps that run on a user's device. Call `WithRuntimeEnvironment(RuntimeEnvironment.Client)` and use a client key (`cli_`) or a mobile key (`mob_`). Server mode stays the default and takes only server keys. A key that doesn't fit the mode throws a `ConfigurationException`. Client mode caches its rules under a key of its own, `zenmanage_rules_v3_client`. (ZEN-2817)
 - The SDK works in apps that are trimmed or compiled ahead of time, such as with Native AOT. Inline JSON defaults there can be a dictionary, a list or a `JsonElement`. An object of a class of your own throws a `NotSupportedException`. (ZEN-2815)
 - The SDK works in Blazor WebAssembly, in client mode. (ZEN-2818)
@@ -17,8 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FlushUsageAsync()` on `Zenmanage.Zenmanage` sends the usage reports that are waiting, and the client goes on working. Call it when a mobile app goes to the background. (ZEN-2819)
 
 ### Changed
-- The rules are cached under a new key, `zenmanage_dotnet_rules_v1_<hash>`, with a hash of the API endpoint and the environment token. It replaces `zenmanage_rules_v3`, and `zenmanage_rules_v3_client` in client mode. Several environments can now share one cache. **The first load after upgrading asks the API**, and rules that an older version saved aren't used if it can't be reached. That includes client apps that save their rules on the device: the first start after the upgrade needs a connection, or serves your defaults. The old entry is not deleted. If your own code reads, writes or deletes the cached rules by name, use the new key. (ZEN-1067)
-- A cache that can't be reached delays a load by up to 10 seconds, no longer 20. When reading the cache fails, saving the rules of that load only gets what is left of the 10 seconds. (ZEN-1067)
 - A flag from `AllAsync()` reports usage the first time its value is read, with the context and default from when `AllAsync()` was called. Before, flags read through `AllAsync()` were never reported. Calling `AllAsync()` still reports nothing, and neither does writing its flags as JSON. Code that reads the value of every flag marks every flag as used. (ZEN-1081)
 - The `X-ZEN-CLIENT-AGENT` header goes only to the Zenmanage API, no longer to the CDN that serves the rules. (ZEN-2818)
 
