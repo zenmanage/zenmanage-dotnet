@@ -5,9 +5,15 @@ namespace Zenmanage.Flagging;
 /// <summary>
 /// Represents a fully materialized feature flag.
 /// </summary>
+/// <remarks>
+/// A flag from <see cref="IFlagManager.AllAsync"/> reports its usage the first time its value is read, with
+/// <see cref="IsEnabled"/>, <see cref="GetValue"/> or one of the <c>As</c> methods. Its properties never report.
+/// </remarks>
 public sealed class Flag
 {
     private static readonly JsonElement EmptyJsonArray = CreateEmptyJsonArray();
+
+    private readonly UsageReport? usageReport;
 
     public Flag(
         string version,
@@ -27,6 +33,15 @@ public sealed class Flag
         Rollout = rollout;
     }
 
+    private Flag(Flag flag, UsageReport usageReport)
+        : this(flag.Version, flag.Type, flag.Key, flag.Name, flag.Target, flag.Rules, flag.Rollout)
+    {
+        this.usageReport = usageReport;
+    }
+
+    /// <summary>A copy of this flag, with a report to send when its value is first read.</summary>
+    internal Flag ReportingWhenRead(Action send) => new(this, new UsageReport(send));
+
     public string Version { get; }
 
     public FlagType Type { get; }
@@ -42,10 +57,14 @@ public sealed class Flag
     public RolloutData? Rollout { get; }
 
     public bool IsEnabled()
-        => Type == FlagType.Boolean && GetTypedValue().Boolean.GetValueOrDefault();
+    {
+        MarkRead();
+        return Type == FlagType.Boolean && GetTypedValue().Boolean.GetValueOrDefault();
+    }
 
     public bool AsBool()
     {
+        MarkRead();
         var value = GetTypedValue();
 
         if (value.Boolean is not null)
@@ -71,7 +90,10 @@ public sealed class Flag
     /// converted value.
     /// </summary>
     public string AsString()
-        => Type == FlagType.String ? GetTypedValue().String ?? string.Empty : string.Empty;
+    {
+        MarkRead();
+        return Type == FlagType.String ? GetTypedValue().String ?? string.Empty : string.Empty;
+    }
 
     /// <summary>
     /// Gets the flag value as a number. Per the cross-SDK coercion contract, only a
@@ -79,7 +101,10 @@ public sealed class Flag
     /// converted value, including a string flag holding a numeric string.
     /// </summary>
     public double AsNumber()
-        => Type == FlagType.Number ? GetTypedValue().Number ?? 0 : 0;
+    {
+        MarkRead();
+        return Type == FlagType.Number ? GetTypedValue().Number ?? 0 : 0;
+    }
 
     /// <summary>
     /// Gets the flag value as decoded JSON. Both JSON objects and JSON arrays are
@@ -91,6 +116,7 @@ public sealed class Flag
     /// </summary>
     public JsonElement AsJson()
     {
+        MarkRead();
         var value = GetTypedValue();
 
         if (value.Json is { ValueKind: JsonValueKind.Object or JsonValueKind.Array } json)
@@ -109,6 +135,7 @@ public sealed class Flag
 
     public object GetValue()
     {
+        MarkRead();
         var value = GetTypedValue();
         if (value.Boolean is not null)
         {
@@ -139,4 +166,7 @@ public sealed class Flag
         => new(data.Version, data.Type, data.Key, data.Name, data.Target, data.Rules, data.Rollout);
 
     private TypedValue GetTypedValue() => Target.Value.Value;
+
+    /// <summary>For every public method that reads the value, whatever the flag's type: the first read reports.</summary>
+    private void MarkRead() => usageReport?.SendOnce();
 }
