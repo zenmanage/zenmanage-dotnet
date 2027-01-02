@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Client mode, for apps that run on a user's device. Call `WithRuntimeEnvironment(RuntimeEnvironment.Client)` and use a client key (`cli_`) or a mobile key (`mob_`). Server mode stays the default and takes only server keys. A key that doesn't fit the mode throws a `ConfigurationException`. Client mode caches its rules under a key of its own, `zenmanage_rules_v3_client`. (ZEN-2817)
+- The SDK works in apps that are trimmed or compiled ahead of time, such as with Native AOT. Inline JSON defaults there can be a dictionary, a list or a `JsonElement`. An object of a class of your own throws a `NotSupportedException`. (ZEN-2815)
 
 ### Changed
 - A flag from `AllAsync()` reports usage the first time its value is read, with the context and default from when `AllAsync()` was called. Before, flags read through `AllAsync()` were never reported. Calling `AllAsync()` still reports nothing, and neither does writing its flags as JSON. Code that reads the value of every flag marks every flag as used. (ZEN-1081)

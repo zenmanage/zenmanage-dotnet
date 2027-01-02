@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Zenmanage.Exceptions;
+using Zenmanage.Internal;
 
 namespace Zenmanage.Caching;
 
@@ -18,7 +19,7 @@ public sealed class FileSystemCache : IZenmanageCache
     // On Windows, a file that is open for reading without these can't be replaced or written.
     private const FileShare ShareWithWriters = FileShare.ReadWrite | FileShare.Delete;
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { TypeInfoResolver = SdkJsonContext.Default };
     private readonly string directory;
     private readonly TimeProvider time;
 
@@ -48,7 +49,7 @@ public sealed class FileSystemCache : IZenmanageCache
         try
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, ShareWithWriters);
-            item = await JsonSerializer.DeserializeAsync<CacheItem>(stream, JsonOptions, cancellationToken).ConfigureAwait(false);
+            item = await JsonSerializer.DeserializeAsync(stream, JsonOptions.TypeInfo<CacheItem>(), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -72,7 +73,7 @@ public sealed class FileSystemCache : IZenmanageCache
         {
             EnsureDirectoryExists();
             var path = GetPath(key);
-            var content = JsonSerializer.SerializeToUtf8Bytes(CacheItem.For(value, ttlSeconds, time.GetUtcNow()), JsonOptions);
+            var content = JsonSerializer.SerializeToUtf8Bytes(CacheItem.For(value, ttlSeconds, time.GetUtcNow()), JsonOptions.TypeInfo<CacheItem>());
             if (!await TryReplaceAsync(path, content, cancellationToken).ConfigureAwait(false))
             {
                 await WriteInPlaceAsync(path, content, cancellationToken).ConfigureAwait(false);

@@ -28,7 +28,7 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
 
         try
         {
-            if (element.Deserialize<Fields>(options) is { Key: not null, Type: { } type } flag
+            if (element.Deserialize(options.TypeInfo<FlagFields>()) is { Key: not null, Type: { } type } flag
                 && type != FlagType.Unknown
                 && ReadRules(flag.Rules, options) is var rules
                 && AreUsable(rules ?? [])
@@ -61,15 +61,15 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
     public override void Write(Utf8JsonWriter writer, FlagData value, JsonSerializerOptions options)
         => JsonSerializer.Serialize(
             writer,
-            new Fields(
+            new FlagFields(
                 value.Version,
                 value.Type,
                 value.Key,
                 value.Name,
-                JsonSerializer.SerializeToElement(value.Target, options),
-                value.Rules is null ? null : JsonSerializer.SerializeToElement(value.Rules, options),
-                value.Rollout is null ? null : JsonSerializer.SerializeToElement(value.Rollout, options)),
-            options);
+                JsonSerializer.SerializeToElement(value.Target, options.TypeInfo<FlagTarget>()),
+                value.Rules is null ? null : JsonSerializer.SerializeToElement(value.Rules, options.TypeInfo<IReadOnlyList<Rule>>()),
+                value.Rollout is null ? null : JsonSerializer.SerializeToElement(value.Rollout, options.TypeInfo<RolloutData>())),
+            options.TypeInfo<FlagFields>());
 
     /// <summary>
     /// A target that is absent, <c>null</c>, <c>[]</c> or <c>{}</c>, or whose shape this SDK can't read, is a target
@@ -84,7 +84,7 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
 
         try
         {
-            return element!.Value.Deserialize<FlagTarget>(options) ?? NoTarget;
+            return element!.Value.Deserialize(options.TypeInfo<FlagTarget>()) ?? NoTarget;
         }
         catch (JsonException)
         {
@@ -116,7 +116,7 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
     {
         try
         {
-            return element.Deserialize<Rule>(options);
+            return element.Deserialize(options.TypeInfo<Rule>());
         }
         catch (JsonException) when (element.ValueKind == JsonValueKind.Object)
         {
@@ -126,7 +126,7 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
                 throw;
             }
 
-            return withoutValue.Deserialize<Rule>(options) is { } rule ? rule with { Value = FlagValueData.None } : throw new JsonException("The rule is empty.");
+            return withoutValue.Deserialize(options.TypeInfo<Rule>()) is { } rule ? rule with { Value = FlagValueData.None } : throw new JsonException("The rule is empty.");
         }
     }
 
@@ -137,7 +137,7 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
             return (null, true);
         }
 
-        var fields = rollout.Deserialize<RolloutFields>(options);
+        var fields = rollout.Deserialize(options.TypeInfo<RolloutFields>());
         var rules = ReadRules(fields?.Rules, options);
 
         return fields is not null && rules is not null && AreUsable(rules)
@@ -162,25 +162,25 @@ internal sealed class FlagDataConverter : JsonConverter<FlagData>
             && value.ValueKind == JsonValueKind.String
                 ? value.GetString()!
                 : string.Empty;
-
-    /// <summary>
-    /// The fields of <see cref="FlagData"/>, any of which the file may lack. A separate type so that
-    /// reading it doesn't come back to this converter.
-    /// </summary>
-    private sealed record Fields(
-        string? Version,
-        FlagType? Type,
-        string? Key,
-        string? Name,
-        JsonElement? Target,
-        JsonElement? Rules,
-        JsonElement? Rollout);
-
-    /// <summary>The fields of a rollout, whose target is read apart (see <see cref="ReadTarget"/>).</summary>
-    private sealed record RolloutFields(
-        JsonElement? Target,
-        JsonElement? Rules,
-        int Percentage,
-        string? Salt,
-        string? Status);
 }
+
+/// <summary>
+/// The fields of <see cref="FlagData"/>, any of which the file may lack. A separate type so that
+/// reading it doesn't come back to <see cref="FlagDataConverter"/>.
+/// </summary>
+internal sealed record FlagFields(
+    string? Version,
+    FlagType? Type,
+    string? Key,
+    string? Name,
+    JsonElement? Target,
+    JsonElement? Rules,
+    JsonElement? Rollout);
+
+/// <summary>The fields of a rollout, whose target is read apart, since it may have a shape this SDK can't read.</summary>
+internal sealed record RolloutFields(
+    JsonElement? Target,
+    JsonElement? Rules,
+    int Percentage,
+    string? Salt,
+    string? Status);
