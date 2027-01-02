@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A flag from `AllAsync()` reports usage the first time its value is read, with the context and default from when `AllAsync()` was called. Before, flags read through `AllAsync()` were never reported. Calling `AllAsync()` still reports nothing, and neither does writing its flags as JSON. Code that reads the value of every flag marks every flag as used. (ZEN-1081)
 - The `X-ZEN-CLIENT-AGENT` header goes only to the Zenmanage API, no longer to the CDN that serves the rules. (ZEN-2818)
 
+### Fixed
+- Old saved rules no longer replace newer ones in memory when the clock was set back and saving the newer ones failed. Before, that could still happen at a later load. (ZEN-2792)
+
 ## [Zenmanage.AspNetCore 2.3.0] - 2026-12-28
 
 ### Changed
