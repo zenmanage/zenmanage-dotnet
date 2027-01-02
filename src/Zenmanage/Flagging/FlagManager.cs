@@ -86,7 +86,37 @@ public sealed class FlagManager : IFlagManager
             }
         }
 
-        return evaluatedByKey.Values.ToArray();
+        var usageContext = GetUsageContext();
+        // A copy, because the app can change its context before it reads a flag.
+        var reportedContext = usageContext is null ? null : Context.FromData(usageContext.ToData());
+        return evaluatedByKey.Values.Select(flag => ReportingWhenRead(flag, reportedContext)).ToArray();
+    }
+
+    // A copy of the flag, as it can be the stored one, which every call returns.
+    private Flag ReportingWhenRead(Flag flag, Context? reportedContext)
+    {
+        var defaultValue = AsSentNow(ResolveEffectiveDefault(flag.Key, null));
+        return flag.ReportingWhenRead(() => apiClient.QueueUsageReport(flag.Key, reportedContext, defaultValue));
+    }
+
+    /// <summary>What a report sends, also if the app changes the object it uses as a default.</summary>
+    private static object? AsSentNow(object? defaultValue)
+    {
+        if (defaultValue is null or string or ValueType)
+        {
+            return defaultValue;
+        }
+
+        try
+        {
+            return JsonSerializer.SerializeToElement(defaultValue, ApiClient.DefaultValueHeaderOptions);
+        }
+        catch (Exception)
+        {
+            // Can be anything, as this runs the app's code. The report leaves the default out, as the one from
+            // SingleAsync does.
+            return defaultValue;
+        }
     }
 
     /// <inheritdoc/>

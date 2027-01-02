@@ -17,6 +17,10 @@ public interface IFlagManager
     /// Evaluates every flag. A flag that is missing gets its value from the <see cref="DefaultsCollection"/>. Never throws
     /// because the rules can't be loaded: the old rules are used, or the defaults if there are none.
     /// </summary>
+    /// <remarks>
+    /// This reports no usage. Each flag reports it once, when its value is first read, with the context and the default of
+    /// this call.
+    /// </remarks>
     /// <param name="cancellationToken">Stops waiting for the rules. A load in progress goes on for other callers.</param>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled before there were rules.</exception>
     Task<IReadOnlyList<Flag>> AllAsync(CancellationToken cancellationToken = default);

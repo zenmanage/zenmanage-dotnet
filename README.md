@@ -254,7 +254,9 @@ A cache that throws, or that takes longer than 10 seconds, doesn't break an eval
 
 ## Usage Reporting
 
-Each `SingleAsync()` call reports that the flag was used. The report is sent in the background, so it never delays or fails an evaluation, and each attempt is limited to 5 seconds.
+Each `SingleAsync()` call reports that the flag was used. `AllAsync()` reports nothing itself. Each flag it returns reports once, the first time you read its value with `IsEnabled()`, `GetValue()` or one of the `As` methods.
+
+The report is sent in the background, so it never delays or fails an evaluation, and each attempt is limited to 5 seconds.
 
 Dispose the client when your application is done with it. `Dispose()` waits up to 10 seconds for reports still being sent:
 
