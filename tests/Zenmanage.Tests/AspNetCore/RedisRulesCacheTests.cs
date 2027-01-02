@@ -75,13 +75,14 @@ public sealed class RedisRulesCacheTests(ITestOutputHelper output) : IAsyncLifet
     public async Task WhenRedisIsDown_FlagsComeFromTheApi()
     {
         var port = ClosedPort();
+        var secret = Guid.NewGuid().ToString("N");
         var logger = new Recorder();
-        var (flags, _) = Start("live", configuration: $"127.0.0.1:{port},password=hunter2", logger: logger);
+        var (flags, _) = Start("live", configuration: $"127.0.0.1:{port},password={secret}", logger: logger);
 
         await ServesWithinTheLimit("live", flags);
 
         Assert.StartsWith("Failed to read the rules from the cache: ", Assert.Single(logger.Warnings), StringComparison.Ordinal);
-        Assert.DoesNotContain("hunter2", string.Join('\n', logger.Entries.Select(entry => $"{entry.Message} {entry.Exception}")), StringComparison.Ordinal);
+        Assert.DoesNotContain(secret, string.Join('\n', logger.Entries.Select(entry => $"{entry.Message} {entry.Exception}")), StringComparison.Ordinal);
     }
 
     [Fact]
