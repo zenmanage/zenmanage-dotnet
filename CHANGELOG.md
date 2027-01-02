@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SDK works in apps that are trimmed or compiled ahead of time, such as with Native AOT. Inline JSON defaults there can be a dictionary, a list or a `JsonElement`. An object of a class of your own throws a `NotSupportedException`. (ZEN-2815)
 - The SDK works in Blazor WebAssembly, in client mode. (ZEN-2818)
 - `DisposeAsync()` on `Zenmanage.Zenmanage` waits for the last usage reports without blocking the thread. (ZEN-2818)
+- `FlushUsageAsync()` on `Zenmanage.Zenmanage` sends the usage reports that are waiting, and the client goes on working. Call it when a mobile app goes to the background. (ZEN-2819)
 
 ### Changed
 - A flag from `AllAsync()` reports usage the first time its value is read, with the context and default from when `AllAsync()` was called. Before, flags read through `AllAsync()` were never reported. Calling `AllAsync()` still reports nothing, and neither does writing its flags as JSON. Code that reads the value of every flag marks every flag as used. (ZEN-1081)

@@ -46,6 +46,15 @@ public sealed class Zenmanage : IZenmanageClient, IAsyncDisposable
     public IFlagManager Flags() => flagManager;
 
     /// <summary>
+    /// Waits up to 10 seconds for usage reports still being sent, without blocking the thread. The client goes on
+    /// working. Call it when the app goes to the background, because the system can end a suspended app without
+    /// disposing anything.
+    /// </summary>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled. The reports go on.</exception>
+    public Task FlushUsageAsync(CancellationToken cancellationToken = default)
+        => apiClient.PendingReports.FlushAsync(apiClient.FlushTimeout, cancellationToken);
+
+    /// <summary>
     /// Waits up to 10 seconds for usage reports still being sent, then releases the client. If the SDK made its own
     /// <see cref="HttpClient"/>, a load of the rules in progress ends, and whoever waits for it gets the old rules or the
     /// defaults. In a browser, which can't block its only thread, this returns at once and the reports go on in the

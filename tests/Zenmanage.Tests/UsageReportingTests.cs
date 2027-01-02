@@ -144,6 +144,80 @@ public sealed class UsageReportingTests
         }
     }
 
+    [Fact]
+    public async Task FlushAsync_WaitsForQueuedReports_AndTakesNewOnes()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var handler = new TestHttpMessageHandler((_, _) => answer.Task);
+        using var apiClient = Client(handler);
+        await Flags(apiClient).SingleAsync("missing-flag", true);
+        await ReportsArriveAsync(handler, 1);
+
+        var flush = apiClient.PendingReports.FlushAsync(Patience, CancellationToken.None);
+
+        Assert.False(flush.IsCompleted);
+        answer.SetResult(new HttpResponseMessage(HttpStatusCode.Accepted));
+        await flush;
+        await Flags(apiClient).SingleAsync("missing-flag", true);
+        await ReportsArriveAsync(handler, 2);
+    }
+
+    [Fact]
+    public async Task FlushAsync_DoesNotWaitForReportsQueuedLater()
+    {
+        var first = new TaskCompletionSource();
+        var later = new TaskCompletionSource();
+        var queue = new UsageReportQueue(NullLogger.Instance);
+        queue.Add("first", _ => first.Task);
+
+        var flush = queue.FlushAsync(Patience, CancellationToken.None);
+        queue.Add("later", _ => later.Task);
+        first.SetResult();
+
+        await flush.WaitAsync(Patience / 2);
+        Assert.False(later.Task.IsCompleted);
+        later.SetResult();
+        await queue.CloseAsync(Patience);
+    }
+
+    [Fact]
+    public async Task FlushUsageAsync_WaitsForTheReportsOfTheClient()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var handler = new TestHttpMessageHandler((_, _) => answer.Task);
+        var cache = new InMemoryCache();
+        await cache.SetAsync("zenmanage_rules_v3", "{\"version\":\"1\",\"flags\":[]}", 60);
+        using var sdk = new global::Zenmanage.Zenmanage(
+            ConfigBuilder.Create()
+                .WithEnvironmentToken("srv_test")
+                .WithCache(cache)
+                .WithHttpClientFactory(() => new HttpClient(handler))
+                .Build());
+        await sdk.Flags().SingleAsync("missing-flag", true);
+
+        var flush = sdk.FlushUsageAsync();
+
+        Assert.False(flush.IsCompleted);
+        answer.SetResult(new HttpResponseMessage(HttpStatusCode.Accepted));
+        await flush.WaitAsync(Patience / 2);
+    }
+
+    [Fact]
+    public async Task FlushAsync_GivesUpQuietlyAfterItsTimeout_AndWhenItIsCancelled()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var handler = new TestHttpMessageHandler((_, _) => answer.Task);
+        using var apiClient = Client(handler);
+        await apiClient.PendingReports.FlushAsync(Patience, CancellationToken.None);
+        await Flags(apiClient).SingleAsync("missing-flag", true);
+
+        await apiClient.PendingReports.FlushAsync(TimeSpan.FromMilliseconds(20), CancellationToken.None);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => apiClient.PendingReports.FlushAsync(Patience, new CancellationToken(canceled: true)));
+
+        answer.SetResult(new HttpResponseMessage(HttpStatusCode.Accepted));
+    }
+
     /// <summary>The thread of a UI must stay free while the reports are sent.</summary>
     [Fact]
     public async Task DisposeAsync_DoesNotBlockTheCaller()
