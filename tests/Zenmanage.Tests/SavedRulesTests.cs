@@ -291,6 +291,32 @@ public sealed class SavedRulesTests : IDisposable
         Assert.Equal("v3", cache.Saved);
     }
 
+    /// <summary>The cache then still has them, and they say they are newer than what is in memory.</summary>
+    [Theory]
+    [InlineData(1, "v2")]
+    [InlineData(2, "v3")]
+    public async Task ReplacedRules_StayAway_WhenSavingTheNewerOnesFailed(int refreshes, string newest)
+    {
+        var flags = Start(cache);
+        Assert.Equal("v1", await Serve(flags));
+        cache.OnSet = _ => throw new IOException("disk full");
+        time.MoveWallClock(TimeSpan.FromHours(-2));
+
+        for (var i = 0; i < refreshes; i++)
+        {
+            time.Advance(1);
+            await Refresh(flags);
+        }
+
+        Assert.Equal(newest, await Serve(flags));
+        api.IsDown();
+
+        // By now they don't say that they are from the future.
+        time.Advance(2 * Ttl);
+        Assert.Equal(newest, await Serve(flags));
+        Assert.Equal("v1", cache.Saved);
+    }
+
     [Fact]
     public async Task AFailedFirstRefresh_UsesSavedRules_AndTheNextLoadStillAsks()
     {

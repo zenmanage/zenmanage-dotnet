@@ -68,6 +68,10 @@ internal sealed class RuleStore
 
     // Only the load in progress replaces the state.
     private volatile RulesState state = RulesState.Initial;
+
+    // The times of rules that were replaced with ones that seem older, because the clock was set back. The cache can
+    // still have them, when saving what replaced them failed.
+    private volatile long[] replacedTimes = [];
     private Load lastLoad = Load.None;
 
     public RuleStore(ApiClient apiClient, IZenmanageCache cache, int cacheTtlSeconds, ILogger logger, TimeProvider time, string cacheKey = CacheKey)
@@ -318,10 +322,10 @@ internal sealed class RuleStore
             return;
         }
 
-        var oldRules = state.Rules;
+        replacedTimes = [.. replacedTimes.Append(state.Rules?.AskedAt ?? 0).Where(time => time > askedAt)];
         Settle(load, rules, lifetime);
         load.IsFromApi = true;
-        await SaveAsync(load, response, rules, oldRules).ConfigureAwait(false);
+        await SaveAsync(load, response, rules).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -366,13 +370,11 @@ internal sealed class RuleStore
         load.Settle();
     }
 
-    private async Task SaveAsync(Load load, RulesResponse response, LoadedRules rules, LoadedRules? oldRules)
+    private async Task SaveAsync(Load load, RulesResponse response, LoadedRules rules)
     {
         // Another process can have asked later and saved its rules already. Those stay, and are used here too.
-        // The rules this load replaces are not such rules, even if the clock was set back since.
         if (await ReadCacheAsync(load).ConfigureAwait(false) is { } saved
-            && IsNewer(saved.AskedAt, rules)
-            && saved.AskedAt != oldRules?.AskedAt)
+            && IsNewer(saved.AskedAt, rules))
         {
             Settle(load, ToRules(saved.Response, saved.AskedAt), cacheTtlSeconds > 0 ? TimeLeft(saved.AskedAt) : lifetime);
             return;
@@ -508,8 +510,12 @@ internal sealed class RuleStore
         return askedAt >= 0 && askedAt <= WallTimeMilliseconds() + LongestWait.TotalMilliseconds ? (long)askedAt : 0;
     }
 
-    private static bool IsNewer(long? askedAt, LoadedRules? others)
-        => others is null || (askedAt is not null && (others.AskedAt is null || askedAt > others.AskedAt));
+    /// <summary>
+    /// Whether saved rules are newer than others. Those replaced here are not, even if the clock was set back since.
+    /// </summary>
+    private bool IsNewer(long? askedAt, LoadedRules? others)
+        => others is null
+            || (askedAt is { } time && (others.AskedAt is null || time > others.AskedAt) && !replacedTimes.Contains(time));
 
     /// <summary>
     /// What is left of the lifetime of rules from the cache. An entry that doesn't say how old it is counts as new: an
