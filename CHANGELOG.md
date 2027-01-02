@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `Zenmanage.AspNetCore`: the rules can be kept in an `IDistributedCache`, such as Redis, so several servers or processes share them. Use `WithDistributedCache()` on the builder, or pass a `DistributedRulesCache` to `WithCache()`. The app registers the distributed cache itself, and the packages have no new dependency. (ZEN-1067)
+- `Zenmanage.AspNetCore`: an `AddZenmanage()` overload whose callback also gets the `IServiceProvider`, so it can use other services of the app. (ZEN-1067)
+
+### Changed
+- The rules are cached under a new key, `zenmanage_dotnet_rules_v1_<hash>`, with a hash of the API endpoint and the environment token. It replaces `zenmanage_rules_v3`, and `zenmanage_rules_v3_client` in client mode. Several environments can now share one cache. **The first load after upgrading asks the API**, and rules that an older version saved aren't used if it can't be reached. That includes client apps that save their rules on the device: the first start after the upgrade needs a connection, or serves your defaults. The old entry is not deleted. If your own code reads, writes or deletes the cached rules by name, use the new key. (ZEN-1067)
+- A cache that can't be reached delays a load by up to 10 seconds, no longer 20. When reading the cache fails, saving the rules of that load only gets what is left of the 10 seconds. (ZEN-1067)
+
 ## [Zenmanage.AspNetCore 2.4.0] - 2027-01-02
 
 ### Changed

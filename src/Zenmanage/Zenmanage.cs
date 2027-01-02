@@ -20,8 +20,7 @@ public sealed class Zenmanage : IZenmanageClient, IAsyncDisposable
     public Zenmanage(Config config)
     {
         // A Config created directly skips ConfigBuilder.Build(), so the key is checked here too.
-        var isClient = config.RuntimeEnvironment == RuntimeEnvironment.Client;
-        if (isClient)
+        if (config.RuntimeEnvironment == RuntimeEnvironment.Client)
         {
             ConfigBuilder.ValidateEnvironmentToken(config.EnvironmentToken, config.RuntimeEnvironment);
         }
@@ -37,7 +36,7 @@ public sealed class Zenmanage : IZenmanageClient, IAsyncDisposable
         apiClient = new ApiClient(config.EnvironmentToken, config.ApiEndpoint, logger, config.EnableUsageReporting, httpClient, config.ClientAgent);
         var ruleEngine = new RuleEngine();
 
-        flagManager = new FlagManager(apiClient, cache, ruleEngine, config.CacheTtl, logger, TimeProvider.System, isClient ? RuleStore.ClientCacheKey : RuleStore.CacheKey);
+        flagManager = new FlagManager(apiClient, cache, ruleEngine, config.CacheTtl, logger);
     }
 
     /// <summary>

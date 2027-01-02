@@ -186,7 +186,7 @@ public sealed class UsageReportingTests
         var answer = new TaskCompletionSource<HttpResponseMessage>();
         var handler = new TestHttpMessageHandler((_, _) => answer.Task);
         var cache = new InMemoryCache();
-        await cache.SetAsync("zenmanage_rules_v3", "{\"version\":\"1\",\"flags\":[]}", 60);
+        await cache.SetAsync(RulesCacheKey.For("https://api.zenmanage.com", "srv_test"), "{\"version\":\"1\",\"flags\":[]}", 60);
         using var sdk = new global::Zenmanage.Zenmanage(
             ConfigBuilder.Create()
                 .WithEnvironmentToken("srv_test")

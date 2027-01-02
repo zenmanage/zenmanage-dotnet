@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using Zenmanage.AspNetCore;
 using Zenmanage.Flagging;
@@ -86,6 +87,24 @@ public class ServiceCollectionExtensionsTests
 
         // Within the same scope the same instance should be returned
         Assert.Same(flags1, flags2);
+    }
+
+    [Fact]
+    public async Task AddZenmanage_WithTheServiceProvider_CanUseTheDistributedCacheOfTheApplication()
+    {
+        var services = new ServiceCollection();
+        services.AddDistributedMemoryCache();
+        services.AddZenmanage((provider, builder) => builder
+            .WithEnvironmentToken("srv_test_token")
+            .WithUsageReporting(false)
+            .WithDistributedCache(provider.GetRequiredService<IDistributedCache>(), "my-app:"));
+        await using var provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<IDistributedCache>()
+            .SetStringAsync("my-app:zenmanage_dotnet_rules_v1_941a0698b77d0343", Helpers.RulesFixtures.Entry("saved"));
+
+        using var scope = provider.CreateScope();
+
+        Assert.Equal("saved", await Helpers.RulesFixtures.Serve(scope.ServiceProvider.GetRequiredService<IFlagManager>()));
     }
 
     [Fact]

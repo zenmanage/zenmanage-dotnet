@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Zenmanage.Caching;
 using Zenmanage.Exceptions;
@@ -111,16 +112,19 @@ public sealed class SavedRulesTests : IDisposable
     [Fact]
     public async Task TheEntriesOfOlderReleases_AreNeitherReadNorWritten()
     {
-        cache.Entries["zenmanage_rules_v2"] = Entry("old");
-        cache.Entries["zenmanage_rules"] = Entry("older");
+        string[] oldKeys = ["zenmanage_rules_v3", "zenmanage_rules_v3_client", "zenmanage_rules_v2", "zenmanage_rules"];
+        foreach (var key in oldKeys)
+        {
+            cache.Entries[key] = Entry("old");
+        }
+
         var flags = Start(cache);
 
         Assert.Equal("v1", await Serve(flags));
         await Refresh(flags);
 
         Assert.All(cache.Calls, call => Assert.Equal(CacheKey, call.Split(' ')[1]));
-        Assert.Equal(Entry("old"), cache.Entries["zenmanage_rules_v2"]);
-        Assert.Equal(Entry("older"), cache.Entries["zenmanage_rules"]);
+        Assert.All(oldKeys, key => Assert.Equal(Entry("old"), cache.Entries[key]));
     }
 
     [Fact]
@@ -421,6 +425,50 @@ public sealed class SavedRulesTests : IDisposable
         Assert.Equal("v2", await Serve(flags));
         Assert.NotEmpty(await flags.AllAsync());
         Assert.Equal(3, api.Requests);
+    }
+
+    [Fact]
+    public async Task ACacheThatNeverAnswers_KeepsALoadWaitingOnce()
+    {
+        cache.OnGet = _ => new TaskCompletionSource().Task;
+        var flags = Start(cache);
+        flags.RuleStore.CacheTimeout = TimeSpan.FromMilliseconds(50);
+
+        Assert.Equal("v1", await Serve(flags));
+        await Refresh(flags);
+        Assert.Equal([$"get {CacheKey}", $"get {CacheKey}"], cache.Calls);
+
+        cache.OnGet = null;
+        await Refresh(flags);
+        Assert.Equal("v3", cache.Saved);
+    }
+
+    [Fact]
+    public async Task ACacheThatIsSlowToFail_LeavesLessTimeForTheSave()
+    {
+        cache.OnGet = async _ =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1.5));
+            throw new IOException("no connection");
+        };
+        cache.OnSet = _ => new TaskCompletionSource().Task;
+        var flags = Start(cache);
+        flags.RuleStore.CacheTimeout = TimeSpan.FromSeconds(2);
+
+        var clock = Stopwatch.StartNew();
+        Assert.Equal("v1", await Serve(flags));
+
+        Assert.InRange(clock.Elapsed.TotalSeconds, 1.4, 3.2);
+        Assert.Equal([$"get {CacheKey}", $"set {CacheKey} {Ttl + ThirtyDays}"], cache.Calls);
+    }
+
+    [Fact]
+    public async Task ACacheThatThrowsWhenItIsRead_StillGetsTheNewRules()
+    {
+        cache.OnGet = _ => throw new TimeoutException("no answer");
+
+        Assert.Equal("v1", await Serve(Start(cache)));
+        Assert.Equal("v1", cache.Saved);
     }
 
     [Fact]

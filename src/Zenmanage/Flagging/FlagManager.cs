@@ -27,13 +27,13 @@ public sealed class FlagManager : IFlagManager
     {
     }
 
-    /// <summary>With another cache key, for client mode, or another clock, for tests.</summary>
-    internal FlagManager(ApiClient apiClient, IZenmanageCache cache, RuleEngine ruleEngine, int cacheTtl, ILogger logger, TimeProvider time, string cacheKey = RuleStore.CacheKey)
+    /// <summary>With another clock, for tests.</summary>
+    internal FlagManager(ApiClient apiClient, IZenmanageCache cache, RuleEngine ruleEngine, int cacheTtl, ILogger logger, TimeProvider time)
         : this(
             apiClient,
             ruleEngine,
             SafeLogger.Wrap(logger),
-            new RuleStore(apiClient, cache, cacheTtl, SafeLogger.Wrap(logger), time, cacheKey),
+            new RuleStore(apiClient, cache, cacheTtl, SafeLogger.Wrap(logger), time),
             new Context("anonymous"),
             new DefaultsCollection())
     {

@@ -62,7 +62,7 @@ public sealed class ZenmanageTests
     public async Task ServerAndClientMode_DoNotShareSavedRules()
     {
         var cache = new InMemoryCache();
-        await cache.SetAsync("zenmanage_rules_v3", ServerRules, 3600);
+        await cache.SetAsync(RulesCacheKey.For("https://api.zenmanage.com", "srv_test"), ServerRules, 3600);
 
         using var server = Start("srv_test", RuntimeEnvironment.Server);
         using var client = Start("cli_test", RuntimeEnvironment.Client);
@@ -99,7 +99,7 @@ public sealed class ZenmanageTests
     public async Task CustomCache_IsUsedWhenProvided()
     {
         var cache = new InMemoryCache();
-        await cache.SetAsync("zenmanage_rules_v3", "{\"version\":\"1\",\"flags\":[]}", 60);
+        await cache.SetAsync(RulesCacheKey.For("https://api.zenmanage.com", "srv_test"), "{\"version\":\"1\",\"flags\":[]}", 60);
 
         var sdk = new global::Zenmanage.Zenmanage(
             ConfigBuilder.Create()
