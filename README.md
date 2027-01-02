@@ -192,17 +192,20 @@ using Zenmanage.Caching;
 
 public sealed class LocalStorageCache(IJSRuntime js) : IZenmanageCache
 {
+    // Every app on the same address shares localStorage. Use another prefix for each app and environment.
+    private const string Prefix = "my-app:";
+
     public async Task<string?> GetAsync(string key, CancellationToken cancellationToken = default)
-        => await js.InvokeAsync<string?>("localStorage.getItem", cancellationToken, key);
+        => await js.InvokeAsync<string?>("localStorage.getItem", cancellationToken, Prefix + key);
 
     public async Task SetAsync(string key, string value, int ttlSeconds, CancellationToken cancellationToken = default)
-        => await js.InvokeVoidAsync("localStorage.setItem", cancellationToken, key, value);
+        => await js.InvokeVoidAsync("localStorage.setItem", cancellationToken, Prefix + key, value);
 
     public async Task<bool> HasAsync(string key, CancellationToken cancellationToken = default)
         => await GetAsync(key, cancellationToken) is not null;
 
     public async Task DeleteAsync(string key, CancellationToken cancellationToken = default)
-        => await js.InvokeVoidAsync("localStorage.removeItem", cancellationToken, key);
+        => await js.InvokeVoidAsync("localStorage.removeItem", cancellationToken, Prefix + key);
 
     // The SDK doesn't call this, and localStorage.clear would remove what the rest of your app keeps there.
     public Task ClearAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
