@@ -10,9 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Client mode, for apps that run on a user's device. Call `WithRuntimeEnvironment(RuntimeEnvironment.Client)` and use a client key (`cli_`) or a mobile key (`mob_`). Server mode stays the default and takes only server keys. A key that doesn't fit the mode throws a `ConfigurationException`. Client mode caches its rules under a key of its own, `zenmanage_rules_v3_client`. (ZEN-2817)
 - The SDK works in apps that are trimmed or compiled ahead of time, such as with Native AOT. Inline JSON defaults there can be a dictionary, a list or a `JsonElement`. An object of a class of your own throws a `NotSupportedException`. (ZEN-2815)
+- The SDK works in Blazor WebAssembly, in client mode. (ZEN-2818)
+- `DisposeAsync()` on `Zenmanage.Zenmanage` waits for the last usage reports without blocking the thread. (ZEN-2818)
 
 ### Changed
 - A flag from `AllAsync()` reports usage the first time its value is read, with the context and default from when `AllAsync()` was called. Before, flags read through `AllAsync()` were never reported. Calling `AllAsync()` still reports nothing, and neither does writing its flags as JSON. Code that reads the value of every flag marks every flag as used. (ZEN-1081)
+- The `X-ZEN-CLIENT-AGENT` header goes only to the Zenmanage API, no longer to the CDN that serves the rules. (ZEN-2818)
 
 ### Fixed
 - Old saved rules no longer replace newer ones in memory when the clock was set back and saving the newer ones failed. Before, that could still happen at a later load. (ZEN-2792)

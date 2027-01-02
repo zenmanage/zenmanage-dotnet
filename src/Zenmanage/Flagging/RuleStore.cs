@@ -251,6 +251,11 @@ internal sealed class RuleStore
     /// </summary>
     private static ExecutionContext? CaptureEmptyContext()
     {
+        if (OperatingSystem.IsBrowser())
+        {
+            return null;
+        }
+
         try
         {
             ExecutionContext? empty = null;

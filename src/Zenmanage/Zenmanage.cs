@@ -12,7 +12,7 @@ namespace Zenmanage;
 /// <summary>
 /// Main entry point for the Zenmanage SDK.
 /// </summary>
-public sealed class Zenmanage : IZenmanageClient
+public sealed class Zenmanage : IZenmanageClient, IAsyncDisposable
 {
     private readonly ApiClient apiClient;
     private readonly IFlagManager flagManager;
@@ -48,9 +48,16 @@ public sealed class Zenmanage : IZenmanageClient
     /// <summary>
     /// Waits up to 10 seconds for usage reports still being sent, then releases the client. If the SDK made its own
     /// <see cref="HttpClient"/>, a load of the rules in progress ends, and whoever waits for it gets the old rules or the
-    /// defaults.
+    /// defaults. In a browser, which can't block its only thread, this returns at once and the reports go on in the
+    /// background.
     /// </summary>
     public void Dispose() => apiClient.Dispose();
+
+    /// <summary>
+    /// Like <see cref="Dispose"/>, but without blocking the thread while it waits. Use this one on the UI thread of an
+    /// app, and in a browser.
+    /// </summary>
+    public ValueTask DisposeAsync() => apiClient.DisposeAsync();
 
     private static IZenmanageCache CreateCache(Config config)
     {

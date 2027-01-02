@@ -269,7 +269,7 @@ public sealed class ApiClientTests
     }
 
     [Fact]
-    public async Task ApiKey_IsSentToTheApi_AndNotToTheCdn()
+    public async Task OwnHeaders_AreSentToTheApi_AndNotToTheCdn()
     {
         var handler = new TestHttpMessageHandler(request => request.RequestUri!.Host == "cdn.example.com"
             ? TestHttpMessageHandler.Json("""
@@ -288,7 +288,10 @@ public sealed class ApiClientTests
         Assert.Equal("srv_test", usage.Headers.GetValues("X-ZEN-API-KEY").Single());
         Assert.Equal("cdn.example.com", rules.RequestUri!.Host);
         Assert.False(rules.Headers.Contains("X-ZEN-API-KEY"));
-        Assert.Equal(metadata.Headers.GetValues("X-ZEN-CLIENT-AGENT"), rules.Headers.GetValues("X-ZEN-CLIENT-AGENT"));
+        // A browser would send a preflight request for any header of our own, which the CDN refuses.
+        Assert.Equal("Accept", Assert.Single(rules.Headers).Key);
+        Assert.StartsWith("zenmanage-dotnet/", metadata.Headers.GetValues("X-ZEN-CLIENT-AGENT").Single(), StringComparison.Ordinal);
+        Assert.Equal(metadata.Headers.GetValues("X-ZEN-CLIENT-AGENT"), usage.Headers.GetValues("X-ZEN-CLIENT-AGENT"));
     }
 
     [Fact]
