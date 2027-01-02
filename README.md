@@ -236,12 +236,14 @@ builder.Services.AddSingleton(_ => new Zenmanage.Zenmanage(
 
 In a WPF, Windows Forms, WinUI or Avalonia app, use a folder under `Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)`.
 
-A phone can end an app in the background without disposing anything, and usage reports still being sent are lost. Send them when the app goes to the background:
+A phone can end an app in the background without disposing anything, and usage reports still being sent are lost. Start sending them when the app goes to the background:
 
 ```csharp
 // App.xaml.cs
 protected override async void OnSleep() => await zenmanage.FlushUsageAsync();
 ```
+
+MAUI doesn't wait for `OnSleep`. The reports have the few seconds the system gives an app before it suspends it, which is normally enough. On iOS, you can ask for longer with `UIApplication.SharedApplication.BeginBackgroundTask`, and end that task when `FlushUsageAsync()` returns. A lost report only affects usage figures, never flag values.
 
 On the UI thread, close the client with `await zenmanage.DisposeAsync()`. `Dispose()` can block it for up to 10 seconds when the connection is bad.
 
