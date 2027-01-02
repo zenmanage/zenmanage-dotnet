@@ -69,9 +69,13 @@ internal sealed class RuleStore
     // Only the load in progress replaces the state.
     private volatile RulesState state = RulesState.Initial;
 
-    // The times of rules that were replaced with ones that seem older, because the clock was set back. The cache can
-    // still have them, when saving what replaced them failed.
-    private volatile long[] replacedTimes = [];
+    // The time in the cache entry that was last read or saved, as it is there, or null when it had none. Only the load
+    // in progress uses it.
+    private double? entryTime;
+
+    // The same, of the last entry that rules from the API have replaced. When saving those failed, the cache still has
+    // that entry. It isn't newer then, even if the clock was set back since.
+    private double? replacedEntryTime;
     private Load lastLoad = Load.None;
 
     public RuleStore(ApiClient apiClient, IZenmanageCache cache, int cacheTtlSeconds, ILogger logger, TimeProvider time, string cacheKey = CacheKey)
@@ -309,6 +313,7 @@ internal sealed class RuleStore
     private async Task AskApiAsync(Load load)
     {
         var askedAt = WallTimeMilliseconds();
+        var entryBefore = entryTime;
         RulesResponse response;
         LoadedRules rules;
         try
@@ -322,7 +327,7 @@ internal sealed class RuleStore
             return;
         }
 
-        replacedTimes = [.. replacedTimes.Append(state.Rules?.AskedAt ?? 0).Where(time => time > askedAt)];
+        replacedEntryTime = entryBefore;
         Settle(load, rules, lifetime);
         load.IsFromApi = true;
         await SaveAsync(load, response, rules).ConfigureAwait(false);
@@ -380,6 +385,7 @@ internal sealed class RuleStore
             return;
         }
 
+        replacedEntryTime = entryTime;
         if (load.CacheFailed && apiClient.Closed.IsCancellationRequested)
         {
             // Disposed while the cache kept the callers waiting. Don't let it do that again.
@@ -389,7 +395,8 @@ internal sealed class RuleStore
         try
         {
             var entry = JsonSerializer.SerializeToNode(response, Serialization.JsonOptions.TypeInfo<RulesResponse>())!.AsObject();
-            entry[AskedAtField] = rules.AskedAt / MillisecondsPerSecond;
+            double? askedAt = rules.AskedAt / MillisecondsPerSecond;
+            entry[AskedAtField] = askedAt;
             var value = entry.ToJsonString(Serialization.JsonOptions);
             var ttl = (int)Math.Min(Math.Max(cacheTtlSeconds, 0L) + KeepExpiredSeconds, int.MaxValue);
             await WithinLimitAsync(async limit =>
@@ -397,6 +404,7 @@ internal sealed class RuleStore
                 await NotNull(cache.SetAsync(cacheKey, value, ttl, limit)).ConfigureAwait(false);
                 return true;
             }).ConfigureAwait(false);
+            entryTime = askedAt;
         }
         catch (Exception exception)
         {
@@ -432,10 +440,16 @@ internal sealed class RuleStore
         {
             using var entry = JsonDocument.Parse(cached);
             var root = entry.RootElement;
-            return root.ValueKind == JsonValueKind.Object
-                && root.Deserialize(Serialization.JsonOptions.TypeInfo<RulesResponse>()) is { Flags: not null } response
-                    ? new SavedRules(response, ReadTime(root))
-                    : null;
+            if (root.ValueKind != JsonValueKind.Object
+                || root.Deserialize(Serialization.JsonOptions.TypeInfo<RulesResponse>()) is not { Flags: not null } response)
+            {
+                return null;
+            }
+
+            entryTime = root.TryGetProperty(AskedAtField, out var stored)
+                && stored.ValueKind == JsonValueKind.Number
+                && stored.TryGetDouble(out var seconds) ? seconds : null;
+            return new SavedRules(response, ReadTime(root));
         }
         catch (Exception exception)
         {
@@ -511,11 +525,13 @@ internal sealed class RuleStore
     }
 
     /// <summary>
-    /// Whether saved rules are newer than others. Those replaced here are not, even if the clock was set back since.
+    /// Whether the rules that were just read from the cache are newer than others, and weren't replaced here.
     /// </summary>
     private bool IsNewer(long? askedAt, LoadedRules? others)
         => others is null
-            || (askedAt is { } time && (others.AskedAt is null || time > others.AskedAt) && !replacedTimes.Contains(time));
+            || (askedAt is not null
+                && (others.AskedAt is null || askedAt > others.AskedAt)
+                && (entryTime is null || entryTime != replacedEntryTime));
 
     /// <summary>
     /// What is left of the lifetime of rules from the cache. An entry that doesn't say how old it is counts as new: an
