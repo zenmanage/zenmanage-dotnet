@@ -168,6 +168,36 @@ builder.Services.AddSingleton(sp => new Zenmanage.Zenmanage(
         .Build()));
 ```
 
+### Shared Cache with Redis
+
+When your app runs on several servers, or in several processes, they can share one copy of the rules. The first one saves them, and the others read them instead of asking the API. An app that restarts while the API can't be reached starts with them too.
+
+The `Zenmanage.AspNetCore` package keeps the rules in the `IDistributedCache` of your app. For Redis, that is Microsoft's provider:
+
+```bash
+dotnet add package Zenmanage.AspNetCore
+dotnet add package Microsoft.Extensions.Caching.StackExchangeRedis
+```
+
+```csharp
+using Microsoft.Extensions.Caching.Distributed;
+using Zenmanage.AspNetCore;
+
+builder.Services.AddStackExchangeRedisCache(options =>
+    options.Configuration = builder.Configuration.GetConnectionString("Redis"));
+
+builder.Services.AddZenmanage((services, options) => options
+    .WithEnvironmentToken(builder.Configuration["Zenmanage:EnvironmentToken"]!)
+    .WithDistributedCache(services.GetRequiredService<IDistributedCache>()));
+```
+
+This `AddZenmanage()` registers an `IZenmanageClient`, and an `IFlagManager` for each request. Any other `IDistributedCache` works the same way, such as the one for SQL Server.
+
+- Each environment has its own key, so several environments and apps can use one Redis. `WithDistributedCache(cache, "my-app:")` puts a prefix in front of the key.
+- Each process also keeps the rules in memory until the cache TTL is over. Rules that one process loads with `RefreshRulesAsync()` reach the others when their TTL ends, not at once. For a faster update, set a shorter TTL with `WithCacheTtl()`. Most reloads then only read the cache.
+- When Redis is down or doesn't answer, flags still evaluate, with rules from the API. The call that loads the rules can wait up to 10 seconds for Redis first. Calls that already have rules in memory don't wait.
+- `ClearAsync()` on a `DistributedRulesCache` removes only the entries that object has read or written.
+
 ### Blazor WebAssembly
 
 Use client mode, with a client key. Register one client for the app in `Program.cs`:
@@ -192,7 +222,7 @@ using Zenmanage.Caching;
 
 public sealed class LocalStorageCache(IJSRuntime js) : IZenmanageCache
 {
-    // Every app on the same address shares localStorage. Use another prefix for each app and environment.
+    // Every app on the same address shares localStorage. Use another prefix for each app.
     private const string Prefix = "my-app:";
 
     public async Task<string?> GetAsync(string key, CancellationToken cancellationToken = default)
@@ -302,6 +332,8 @@ The cache backends are:
 - `Filesystem`: survives a restart. Several processes can share a directory.
 - `Null`: nothing is saved. The rules stay in memory, and each new process loads them from the API.
 
+In ASP.NET Core, the rules can also be in Redis or another `IDistributedCache`. See [Shared Cache with Redis](#shared-cache-with-redis).
+
 `WithCache()` takes an `IZenmanageCache` of your own. See [What the Cache Keeps](#what-the-cache-keeps) for what it gets.
 
 ## Loading the Rules
@@ -323,7 +355,7 @@ await zenmanage.Flags().RefreshRulesAsync();
 - Flags keep the values they had. If there are no rules yet, `SingleAsync()` serves your default and `AllAsync()` returns the entries of your `DefaultsCollection`. Only `SingleAsync()` for a flag with no default throws `EvaluationException`, as it does for any missing flag. Its message says why the rules failed to load, and `InnerException` is that error.
 - After a failed load, no evaluation asks the API again for 30 seconds, or for the cache TTL if that is shorter. `RefreshRulesAsync()` doesn't wait. If it fails it throws `FetchRulesException`, or `InvalidRulesException` for an answer that isn't a rules file. Your flags keep the rules they had, and the 30 seconds start again.
 - Each failed load logs one warning to your `ILogger`. It gives the reason, and says if the old rules or your defaults are served. Each of its attempts also logs `Failed to fetch rules`.
-- An application that restarts uses the rules it last saved, also if they are older than the cache TTL. The API is still asked first. This needs a cache that survives a restart, such as `Filesystem`.
+- An application that restarts uses the rules it last saved, also if they are older than the cache TTL. The API is still asked first. This needs a cache that survives a restart, such as `Filesystem` or Redis.
 - The call that tries again waits for the result. If the API accepts connections but never answers, that takes about 30 seconds: three tries of 10 seconds.
 
 ### Cancellation
@@ -340,11 +372,13 @@ The cache keeps the rules for 30 days past the TTL, for a restart while the API 
 
 **Memcached reads a lifetime of more than 30 days as a date**, and the entry is gone at once. If your cache calls Memcached, pass it the current Unix time plus `ttlSeconds`.
 
-The rules are cached under the key `zenmanage_rules_v3`, or `zenmanage_rules_v3_client` in client mode, so an app that changes from a server key to a client key doesn't keep the server's rules. Version 2.2.0 used `zenmanage_rules_v2`, and those before it `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once. An application that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL.
+The rules are cached under the key `zenmanage_dotnet_rules_v1_<hash>`. The hash is the first 16 characters of the SHA-256 of the API endpoint, a `|` and the environment token, in lowercase hex. So each environment has its own entry, and a server key and a client key never share one. The token itself is not in the key.
+
+Version 2.4.0 and earlier used `zenmanage_rules_v3`, `zenmanage_rules_v3_client`, `zenmanage_rules_v2` or `zenmanage_rules`. The SDK doesn't read or delete those entries, so the first load after upgrading asks the API.
 
 When several processes share a cache, a slow load in one of them doesn't put older rules back over newer ones that another has saved. The SDK checks just before it saves, without a lock, so two that save at the same moment can still end with the older rules until the next load.
 
-A cache that throws, or that takes longer than 10 seconds, doesn't break an evaluation. The SDK logs a warning and goes on without it. It can't stop a cache that blocks its thread instead of returning a task, so give a synchronous client a time limit of its own. A cache or `ILogger` that evaluates a flag while the rules are being loaded gets the old rules, or your default. If it calls `RefreshRulesAsync()` then, that throws. The SDK recognizes such a call by the `ExecutionContext`, so a cache or logger must not wait for one that it makes where that doesn't flow, such as on a thread of its own.
+A cache that throws, or that takes longer than 10 seconds, doesn't break an evaluation. The SDK logs a warning and goes on without it. If reading the cache fails, saving the rules of that load only gets what is left of the 10 seconds. It can't stop a cache that blocks its thread instead of returning a task, so give a synchronous client a time limit of its own. A cache or `ILogger` that evaluates a flag while the rules are being loaded gets the old rules, or your default. If it calls `RefreshRulesAsync()` then, that throws. The SDK recognizes such a call by the `ExecutionContext`, so a cache or logger must not wait for one that it makes where that doesn't flow, such as on a thread of its own.
 
 ## Usage Reporting
 
@@ -374,6 +408,8 @@ Building the source needs the .NET 8 SDK or later.
 dotnet restore
 dotnet test --collect:"XPlat Code Coverage"
 ```
+
+The tests of the shared cache need a Redis, and are skipped without one. Set `ZENMANAGE_TEST_REDIS` to its configuration, such as `localhost:6379`, to run them.
 
 ## Examples
 

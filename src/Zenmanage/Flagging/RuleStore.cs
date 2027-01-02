@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -25,20 +26,6 @@ namespace Zenmanage.Flagging;
 /// </remarks>
 internal sealed class RuleStore
 {
-    /// <summary>
-    /// Older releases have keys of their own, because an application that goes back to one must not get what this
-    /// release saves. 2.2.0 (<c>zenmanage_rules_v2</c>) uses an entry however old it is, and never loads the rules
-    /// again. Those before it (<c>zenmanage_rules</c>) compare digests of identifiers with raw ones. This release
-    /// doesn't read their keys either, so the first load after an upgrade asks the API.
-    /// </summary>
-    internal const string CacheKey = "zenmanage_rules_v3";
-
-    /// <summary>
-    /// The key in client mode. A client or mobile key reads only some of the flags, so its rules and those of a server
-    /// key must not take each other's place, such as in an app that changes from one key to the other.
-    /// </summary>
-    internal const string ClientCacheKey = "zenmanage_rules_v3_client";
-
     /// <summary>The field of a cache entry with the time the API was asked for the rules, in Unix seconds.</summary>
     internal const string AskedAtField = "zenmanage_asked_at";
 
@@ -78,11 +65,11 @@ internal sealed class RuleStore
     private double? replacedEntryTime;
     private Load lastLoad = Load.None;
 
-    public RuleStore(ApiClient apiClient, IZenmanageCache cache, int cacheTtlSeconds, ILogger logger, TimeProvider time, string cacheKey = CacheKey)
+    public RuleStore(ApiClient apiClient, IZenmanageCache cache, int cacheTtlSeconds, ILogger logger, TimeProvider time)
     {
         this.apiClient = apiClient;
         this.cache = cache;
-        this.cacheKey = cacheKey;
+        cacheKey = apiClient.RulesCacheKey;
         this.cacheTtlSeconds = cacheTtlSeconds;
         this.logger = logger;
         this.time = time;
@@ -391,9 +378,9 @@ internal sealed class RuleStore
         }
 
         replacedEntryTime = entryTime;
-        if (load.CacheFailed && apiClient.Closed.IsCancellationRequested)
+        if (load.CacheTimeUsed >= CacheTimeout || (load.CacheFailed && apiClient.Closed.IsCancellationRequested))
         {
-            // Disposed while the cache kept the callers waiting. Don't let it do that again.
+            // The cache kept the callers waiting, until the limit or the disposal. Don't let it do that again.
             return;
         }
 
@@ -404,7 +391,7 @@ internal sealed class RuleStore
             entry[AskedAtField] = askedAt;
             var value = entry.ToJsonString(Serialization.JsonOptions);
             var ttl = (int)Math.Min(Math.Max(cacheTtlSeconds, 0L) + KeepExpiredSeconds, int.MaxValue);
-            await WithinLimitAsync(async limit =>
+            await WithinLimitAsync(load, async limit =>
             {
                 await NotNull(cache.SetAsync(cacheKey, value, ttl, limit)).ConfigureAwait(false);
                 return true;
@@ -428,7 +415,7 @@ internal sealed class RuleStore
         string? cached;
         try
         {
-            cached = await WithinLimitAsync(limit => NotNull(cache.GetAsync(cacheKey, limit))).ConfigureAwait(false);
+            cached = await WithinLimitAsync(load, limit => NotNull(cache.GetAsync(cacheKey, limit))).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -465,14 +452,16 @@ internal sealed class RuleStore
 
     /// <summary>
     /// Waits for a call to the cache, whatever it makes of its token, but no longer than <see cref="CacheTimeout"/> or
-    /// until the client is disposed. One that blocks its thread before it returns a task can't be limited: giving it
-    /// another thread would hang an application that has none to spare.
+    /// until the client is disposed. Calls of the same load that failed before it have used up some of that time. One that
+    /// blocks its thread before it returns a task can't be limited: giving it another thread would hang an application
+    /// that has none to spare.
     /// </summary>
-    private async Task<T> WithinLimitAsync<T>(Func<CancellationToken, Task<T>> call)
+    private async Task<T> WithinLimitAsync<T>(Load load, Func<CancellationToken, Task<T>> call)
     {
         // Evaluations after the disposal can still get their rules from the cache.
         var closed = apiClient.Closed.IsCancellationRequested ? CancellationToken.None : apiClient.Closed;
-        var limit = new CancellationTokenSource(CacheTimeout);
+        var limit = new CancellationTokenSource(CacheTimeout - load.CacheTimeUsed);
+        var started = Stopwatch.GetTimestamp();
         Task<T>? running = null;
         try
         {
@@ -490,10 +479,16 @@ internal sealed class RuleStore
                     CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
+                load.CacheTimeUsed = CacheTimeout;
                 throw limit.IsCancellationRequested
                     ? new TimeoutException($"The cache took longer than {CacheTimeout.TotalSeconds} seconds", exception)
                     : new OperationCanceledException("The client has been disposed", exception);
             }
+        }
+        catch (Exception) when (load.CacheTimeUsed < CacheTimeout)
+        {
+            load.CacheTimeUsed += Stopwatch.GetElapsedTime(started);
+            throw;
         }
         finally
         {
@@ -634,6 +629,9 @@ internal sealed class RuleStore
         public Exception? Error { get; set; }
 
         public bool CacheFailed { get; set; }
+
+        /// <summary>How long the calls to the cache that failed took. A save after a failed read gets what is left.</summary>
+        public TimeSpan CacheTimeUsed { get; set; }
 
         /// <summary>Whether a refresh that waited for this load has its result.</summary>
         public bool AnswersRefresh => IsFromApi || IsRefresh;

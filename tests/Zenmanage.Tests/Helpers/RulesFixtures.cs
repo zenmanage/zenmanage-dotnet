@@ -15,7 +15,8 @@ namespace Zenmanage.Tests.Helpers;
 /// <summary>What the tests of loading the rules share. Every rules file has one flag, whose value tells which file it is.</summary>
 internal static class RulesFixtures
 {
-    public const string CacheKey = "zenmanage_rules_v3";
+    /// <summary>The key of <see cref="FakeApi"/>.</summary>
+    public const string CacheKey = "zenmanage_dotnet_rules_v1_eee5d965d3ef6261";
     public const string Default = "default";
     public const int Ttl = 3600;
     public const int ThirtyDays = 30 * 24 * 3600;

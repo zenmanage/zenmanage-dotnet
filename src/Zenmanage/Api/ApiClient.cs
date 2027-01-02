@@ -49,7 +49,11 @@ public class ApiClient : IDisposable, IAsyncDisposable
 
         // Fails here, at setup, for a key that can't be sent as a header.
         CreateApiRequest(HttpMethod.Get, RulesPath).Dispose();
+        RulesCacheKey = Caching.RulesCacheKey.For(apiEndpoint, environmentToken);
     }
+
+    /// <summary>The key to cache the rules of this environment under.</summary>
+    internal string RulesCacheKey { get; }
 
     /// <summary>How long one request for the rules may take, to the API or to the CDN.</summary>
     internal TimeSpan RulesTimeout { get; set; } = TimeSpan.FromSeconds(10);
