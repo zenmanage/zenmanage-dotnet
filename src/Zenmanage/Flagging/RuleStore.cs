@@ -386,7 +386,7 @@ internal sealed class RuleStore
 
         try
         {
-            var entry = JsonSerializer.SerializeToNode(response, Serialization.JsonOptions)!.AsObject();
+            var entry = JsonSerializer.SerializeToNode(response, Serialization.JsonOptions.TypeInfo<RulesResponse>())!.AsObject();
             entry[AskedAtField] = rules.AskedAt / MillisecondsPerSecond;
             var value = entry.ToJsonString(Serialization.JsonOptions);
             var ttl = (int)Math.Min(Math.Max(cacheTtlSeconds, 0L) + KeepExpiredSeconds, int.MaxValue);
@@ -431,7 +431,7 @@ internal sealed class RuleStore
             using var entry = JsonDocument.Parse(cached);
             var root = entry.RootElement;
             return root.ValueKind == JsonValueKind.Object
-                && root.Deserialize<RulesResponse>(Serialization.JsonOptions) is { Flags: not null } response
+                && root.Deserialize(Serialization.JsonOptions.TypeInfo<RulesResponse>()) is { Flags: not null } response
                     ? new SavedRules(response, ReadTime(root))
                     : null;
         }

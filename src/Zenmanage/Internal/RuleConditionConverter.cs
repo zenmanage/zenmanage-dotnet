@@ -92,7 +92,7 @@ internal sealed class RuleConditionConverter : JsonConverter<RuleCondition>
         if (value.Value is not null)
         {
             writer.WritePropertyName("value");
-            JsonSerializer.Serialize(writer, value.Value, options);
+            CallerValues.Write(writer, value.Value);
         }
         writer.WriteEndObject();
     }

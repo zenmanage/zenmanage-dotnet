@@ -109,7 +109,7 @@ public sealed class FlagManager : IFlagManager
 
         try
         {
-            return JsonSerializer.SerializeToElement(defaultValue, ApiClient.DefaultValueHeaderOptions);
+            return CallerValues.ToReportedValue(defaultValue);
         }
         catch (Exception)
         {
@@ -247,7 +247,7 @@ public sealed class FlagManager : IFlagManager
     /// </summary>
     private static Flag CreateJsonFlagFromDefault(string key, object defaultValue)
     {
-        var json = JsonSerializer.SerializeToElement(defaultValue, Serialization.JsonOptions);
+        var json = CallerValues.ToFlagValue(defaultValue);
         return new Flag("1", FlagType.Json, key, key, new FlagTarget(null, null, null, null, new FlagValueData(null, new TypedValue(Json: json))));
     }
 }

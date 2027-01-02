@@ -18,10 +18,6 @@ public class ApiClient : IDisposable
     private const int RetryDelayMilliseconds = 100;
     private const int MaxConcurrentUsageReports = 8;
 
-    // Deliberately not Serialization.JsonOptions: that config sets DictionaryKeyPolicy to
-    // snake_case, which would mangle the flag key used as the dictionary key below.
-    internal static readonly JsonSerializerOptions DefaultValueHeaderOptions = new();
-
     private readonly HttpClient httpClient;
     private readonly bool ownsHttpClient;
     private readonly ILogger logger;
@@ -173,7 +169,7 @@ public class ApiClient : IDisposable
         // Both headers are encoded before the first await, so they hold what the caller had at the
         // time of the call, however long the report waits to be sent.
         var contextHeader = context is not null && ShouldSendContext(context)
-            ? JsonSerializer.Serialize(context.ToData(), Serialization.JsonOptions)
+            ? JsonSerializer.Serialize(context.ToData(), Serialization.JsonOptions.TypeInfo<ContextData>())
             : null;
         var defaultValueHeader = EncodeDefaultValue(key, defaultValue);
 
@@ -261,7 +257,7 @@ public class ApiClient : IDisposable
         try
         {
             var payload = new Dictionary<string, object?> { [key] = defaultValue };
-            return JsonSerializer.Serialize(payload, DefaultValueHeaderOptions);
+            return CallerValues.ToReportedText(payload);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -307,7 +303,7 @@ public class ApiClient : IDisposable
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-            return await JsonSerializer.DeserializeAsync<T>(stream, Serialization.JsonOptions, timeout.Token).ConfigureAwait(false);
+            return await JsonSerializer.DeserializeAsync(stream, Serialization.JsonOptions.TypeInfo<T>(), timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -337,8 +333,4 @@ public class ApiClient : IDisposable
             && context.Name is null
             && context.Identifier is null
             && context.GetAttributes().Count == 0);
-
-    private sealed record MetadataEnvelope(MetadataData? Data);
-
-    private sealed record MetadataData(string? Cdn, string? Path);
 }

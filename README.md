@@ -139,6 +139,9 @@ A json default can be an inline `IDictionary`/`IEnumerable` (list, array, etc.),
 `System.Text.Json.JsonElement`, or registered on a `DefaultsCollection` via
 `Add(key, JsonElement)`.
 
+In an app that is compiled ahead of time, such as with Native AOT or on iOS, a dictionary or list can hold
+only simple values and other dictionaries and lists, not objects of a class of your own.
+
 ### Filesystem Caching
 
 ```csharp
