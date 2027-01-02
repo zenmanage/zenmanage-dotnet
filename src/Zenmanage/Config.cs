@@ -16,4 +16,9 @@ public sealed record Config(
     ILogger? Logger = null,
     IZenmanageCache? CustomCache = null,
     Func<HttpClient>? HttpClientFactory = null,
-    string? ClientAgent = null);
+    string? ClientAgent = null)
+{
+    /// <summary>Where the application runs, which decides the keys the SDK takes. <see cref="RuntimeEnvironment.Server"/> unless set.</summary>
+    /// <remarks>Not a constructor parameter, because a new one would break callers compiled against the old constructor.</remarks>
+    public RuntimeEnvironment RuntimeEnvironment { get; init; } = RuntimeEnvironment.Server;
+}

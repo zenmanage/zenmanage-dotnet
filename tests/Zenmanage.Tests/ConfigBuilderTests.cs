@@ -27,6 +27,7 @@ public sealed class ConfigBuilderTests
         Assert.Equal(CacheBackend.Memory, config.CacheBackend);
         Assert.True(config.EnableUsageReporting);
         Assert.Equal("https://api.zenmanage.com", config.ApiEndpoint);
+        Assert.Equal(RuntimeEnvironment.Server, config.RuntimeEnvironment);
         Assert.NotNull(config.Logger);
     }
 
@@ -66,6 +67,59 @@ public sealed class ConfigBuilderTests
         var exception = Assert.Throws<ConfigurationException>(() => builder.Build());
 
         Assert.Equal("Invalid environment token format. Expected a server key (srv_...).", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("cli_test_123")]
+    [InlineData("mob_test_123")]
+    public void Build_AcceptsClientAndMobileKeys_InClientMode(string token)
+    {
+        var config = ConfigBuilder.Create()
+            .WithRuntimeEnvironment(RuntimeEnvironment.Client)
+            .WithEnvironmentToken(token)
+            .Build();
+
+        Assert.Equal(token, config.EnvironmentToken);
+        Assert.Equal(RuntimeEnvironment.Client, config.RuntimeEnvironment);
+    }
+
+    [Fact]
+    public void Build_RejectsServerKey_InClientMode()
+    {
+        var builder = ConfigBuilder.Create()
+            .WithEnvironmentToken("srv_test_123")
+            .WithRuntimeEnvironment(RuntimeEnvironment.Client);
+
+        var exception = Assert.Throws<ConfigurationException>(() => builder.Build());
+
+        Assert.Contains("server key provided (srv_)", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Use a client key (cli_...) or a mobile key (mob_...)", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("srv_test_123", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("test_123")]
+    [InlineData("CLI_test_123")]
+    public void Build_RejectsUnknownKeyFormat_InClientMode(string token)
+    {
+        var builder = ConfigBuilder.Create()
+            .WithEnvironmentToken(token)
+            .WithRuntimeEnvironment(RuntimeEnvironment.Client);
+
+        var exception = Assert.Throws<ConfigurationException>(() => builder.Build());
+
+        Assert.Equal("Invalid environment token format. Expected a client key (cli_...) or a mobile key (mob_...).", exception.Message);
+    }
+
+    /// <summary>A new constructor parameter would break callers compiled against 2.3.0.</summary>
+    [Fact]
+    public void Config_KeepsTheConstructorOfEarlierReleases()
+    {
+        var parameters = typeof(Config).GetConstructors().Single().GetParameters().Select(parameter => parameter.Name);
+
+        Assert.Equal(
+            ["EnvironmentToken", "CacheTtl", "CacheBackend", "CacheDirectory", "EnableUsageReporting", "ApiEndpoint", "Logger", "CustomCache", "HttpClientFactory", "ClientAgent"],
+            parameters);
     }
 
     [Fact]

@@ -24,6 +24,7 @@ public sealed class ConfigBuilder
     private IZenmanageCache? customCache;
     private Func<HttpClient>? httpClientFactory;
     private string? clientAgent;
+    private RuntimeEnvironment runtimeEnvironment = RuntimeEnvironment.Server;
 
     private ConfigBuilder()
     {
@@ -149,6 +150,16 @@ public sealed class ConfigBuilder
         return this;
     }
 
+    /// <summary>
+    /// Says where the application runs, which decides the keys the SDK takes. Use
+    /// <see cref="RuntimeEnvironment.Client"/> for an app that runs on a user's device, with a client or mobile key.
+    /// </summary>
+    public ConfigBuilder WithRuntimeEnvironment(RuntimeEnvironment runtime)
+    {
+        runtimeEnvironment = runtime;
+        return this;
+    }
+
     public ConfigBuilder WithClientAgent(string agent)
     {
         clientAgent = agent;
@@ -165,7 +176,7 @@ public sealed class ConfigBuilder
             throw new ConfigurationException("Environment token is required");
         }
 
-        ValidateEnvironmentToken(environmentToken);
+        ValidateEnvironmentToken(environmentToken, runtimeEnvironment);
 
         if (cacheBackend == CacheBackend.Filesystem && customCache is null && string.IsNullOrWhiteSpace(cacheDirectory))
         {
@@ -187,37 +198,55 @@ public sealed class ConfigBuilder
             Logger: logger,
             CustomCache: customCache,
             HttpClientFactory: httpClientFactory,
-            ClientAgent: clientAgent);
+            ClientAgent: clientAgent)
+        {
+            RuntimeEnvironment = runtimeEnvironment,
+        };
     }
 
     /// <summary>
-    /// Throws for a client or mobile key. The API accepts only server keys from this SDK, so
-    /// either one would fail every rules fetch.
+    /// Throws for a key of a known type that doesn't fit where the application runs. The message never has the key.
     /// </summary>
-    internal static void RejectUnsupportedKeyType(string? token)
+    internal static void RejectUnsupportedKeyType(string? token, RuntimeEnvironment runtime)
     {
-        if (token?.StartsWith(ClientKeyPrefix, StringComparison.Ordinal) == true)
+        var (keyType, prefix) = token switch
         {
-            throw UnsupportedKeyType("client", ClientKeyPrefix);
+            _ when HasPrefix(token, ServerKeyPrefix) => ("server", ServerKeyPrefix),
+            _ when HasPrefix(token, ClientKeyPrefix) => ("client", ClientKeyPrefix),
+            _ when HasPrefix(token, MobileKeyPrefix) => ("mobile", MobileKeyPrefix),
+            _ => (null, null),
+        };
+
+        var isClient = runtime == RuntimeEnvironment.Client;
+        var isServerKey = prefix == ServerKeyPrefix;
+        var fits = isClient ? !isServerKey : isServerKey;
+        if (keyType is null || fits)
+        {
+            return;
         }
 
-        if (token?.StartsWith(MobileKeyPrefix, StringComparison.Ordinal) == true)
+        throw new ConfigurationException(isClient
+            ? $"Unsupported key type for a client app: {keyType} key provided ({prefix}). Use a client key ({ClientKeyPrefix}...) or a mobile key ({MobileKeyPrefix}...). Anyone who has the app can extract the key."
+            : $"Unsupported key type for a server app: {keyType} key provided ({prefix}). Use a server key ({ServerKeyPrefix}...), or set RuntimeEnvironment.Client if the app runs on a user's device.");
+    }
+
+    /// <summary>Throws for any key that doesn't fit where the application runs, one of an unknown format included.</summary>
+    internal static void ValidateEnvironmentToken(string? token, RuntimeEnvironment runtime)
+    {
+        RejectUnsupportedKeyType(token, runtime);
+
+        var isClient = runtime == RuntimeEnvironment.Client;
+        var isKnown = isClient
+            ? HasPrefix(token, ClientKeyPrefix) || HasPrefix(token, MobileKeyPrefix)
+            : HasPrefix(token, ServerKeyPrefix);
+        if (!isKnown)
         {
-            throw UnsupportedKeyType("mobile", MobileKeyPrefix);
+            throw new ConfigurationException(isClient
+                ? $"Invalid environment token format. Expected a client key ({ClientKeyPrefix}...) or a mobile key ({MobileKeyPrefix}...)."
+                : $"Invalid environment token format. Expected a server key ({ServerKeyPrefix}...).");
         }
     }
 
-    private static void ValidateEnvironmentToken(string token)
-    {
-        RejectUnsupportedKeyType(token);
-
-        if (!token.StartsWith(ServerKeyPrefix, StringComparison.Ordinal))
-        {
-            throw new ConfigurationException(
-                $"Invalid environment token format. Expected a server key ({ServerKeyPrefix}...).");
-        }
-    }
-
-    private static ConfigurationException UnsupportedKeyType(string keyType, string prefix)
-        => new($"Unsupported key type for the .NET SDK: {keyType} key provided ({prefix}). Use a server key ({ServerKeyPrefix}...).");
+    private static bool HasPrefix(string? token, string prefix)
+        => token?.StartsWith(prefix, StringComparison.Ordinal) == true;
 }

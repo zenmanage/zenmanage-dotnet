@@ -24,12 +24,24 @@ dotnet add package Zenmanage
 
 ## Key Compatibility
 
-This SDK is for server applications.
+The key depends on where your application runs:
 
-- Supported: server keys prefixed with `srv_`
-- Not supported: client keys prefixed with `cli_` and mobile keys prefixed with `mob_`. Setting up the SDK with either one throws a `ConfigurationException`.
+| Your app runs on | Mode | Keys |
+|---|---|---|
+| A server you control, such as ASP.NET Core | `RuntimeEnvironment.Server`, the default | Server keys, prefixed with `srv_` |
+| A user's device, such as a Blazor WebAssembly, .NET MAUI or desktop app | `RuntimeEnvironment.Client` | Client keys, prefixed with `cli_`, and mobile keys, prefixed with `mob_` |
 
-Don't ship a server key in an app that runs on your users' devices, such as a Blazor WebAssembly, .NET MAUI or desktop app. Anyone who has the app can extract it.
+Setting up the SDK with a key that doesn't fit the mode throws a `ConfigurationException`.
+
+**Don't ship a server key in an app that runs on your users' devices.** Anyone who has the app can extract it, and it reads every flag in the environment. A client or mobile key reads only the flags you made available to client or mobile apps.
+
+```csharp
+var zenmanage = new Zenmanage.Zenmanage(
+    ConfigBuilder.Create()
+        .WithRuntimeEnvironment(RuntimeEnvironment.Client)
+        .WithEnvironmentToken("cli_your_client_key_here")
+        .Build());
+```
 
 ## Get Started
 
@@ -246,7 +258,7 @@ The cache keeps the rules for 30 days past the TTL, for a restart while the API 
 
 **Memcached reads a lifetime of more than 30 days as a date**, and the entry is gone at once. If your cache calls Memcached, pass it the current Unix time plus `ttlSeconds`.
 
-The rules are cached under the key `zenmanage_rules_v3`. Version 2.2.0 used `zenmanage_rules_v2`, and those before it `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once. An application that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL.
+The rules are cached under the key `zenmanage_rules_v3`, or `zenmanage_rules_v3_client` in client mode, so an app that changes from a server key to a client key doesn't keep the server's rules. Version 2.2.0 used `zenmanage_rules_v2`, and those before it `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once. An application that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL.
 
 When several processes share a cache, a slow load in one of them doesn't put older rules back over newer ones that another has saved. The SDK checks just before it saves, without a lock, so two that save at the same moment can still end with the older rules until the next load.
 
