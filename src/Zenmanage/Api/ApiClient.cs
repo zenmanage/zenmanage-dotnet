@@ -11,7 +11,7 @@ namespace Zenmanage.Api;
 /// <summary>
 /// HTTP client used to fetch flag rules and report usage.
 /// </summary>
-public class ApiClient : IDisposable
+public class ApiClient : IDisposable, IAsyncDisposable
 {
     private const string RulesPath = "v1/flag-json";
     private const int MaxRetries = 3;
@@ -23,6 +23,7 @@ public class ApiClient : IDisposable
     private readonly ILogger logger;
     private readonly bool enableUsageReporting;
     private readonly string environmentToken;
+    private readonly string clientAgent;
     private readonly SemaphoreSlim usageSlots = new(MaxConcurrentUsageReports);
 
     // Never disposed: it has no timer, and a load can still read its token.
@@ -44,7 +45,7 @@ public class ApiClient : IDisposable
         this.httpClient = httpClient ?? new HttpClient();
         this.httpClient.BaseAddress = BaseAddressFor(apiEndpoint);
         this.httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        this.httpClient.DefaultRequestHeaders.Add("X-ZEN-CLIENT-AGENT", $"{clientAgent ?? SdkInfo.ClientAgent}/{SdkInfo.Version}");
+        this.clientAgent = $"{clientAgent ?? SdkInfo.ClientAgent}/{SdkInfo.Version}";
 
         // Fails here, at setup, for a key that can't be sent as a header.
         CreateApiRequest(HttpMethod.Get, RulesPath).Dispose();
@@ -71,19 +72,49 @@ public class ApiClient : IDisposable
     /// Waits up to 10 seconds for usage reports still being sent, then disposes the underlying
     /// <see cref="HttpClient"/>, but only when this instance created it itself (no external client
     /// or factory was supplied) — an externally-supplied client remains the caller's responsibility
-    /// to dispose.
+    /// to dispose. A browser can't block its only thread, so there this returns at once and the
+    /// reports go on in the background. <see cref="DisposeAsync"/> waits for them there too.
     /// </summary>
     public void Dispose()
     {
-        if (ownsHttpClient)
+        GC.SuppressFinalize(this);
+        if (OperatingSystem.IsBrowser())
         {
-            // Before the wait below, so nobody waits for a load that can't be used. Async, so what the
-            // load does next doesn't run here.
-            _ = closed.CancelAsync();
+            _ = CloseAsync();
+            return;
         }
 
+        StopLoading();
         PendingReports.Close(FlushTimeout);
+        DisposeHttpClient();
+    }
 
+    /// <summary>Like <see cref="Dispose"/>, but without blocking the thread while it waits.</summary>
+    public ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        return new ValueTask(CloseAsync());
+    }
+
+    private async Task CloseAsync()
+    {
+        StopLoading();
+        await PendingReports.CloseAsync(FlushTimeout).ConfigureAwait(false);
+        DisposeHttpClient();
+    }
+
+    private void StopLoading()
+    {
+        if (ownsHttpClient)
+        {
+            // Before the wait for the reports, so nobody waits for a load that can't be used. Async, so what
+            // the load does next doesn't run here.
+            _ = closed.CancelAsync();
+        }
+    }
+
+    private void DisposeHttpClient()
+    {
         if (ownsHttpClient)
         {
             httpClient.Dispose();
@@ -311,12 +342,14 @@ public class ApiClient : IDisposable
         }
     }
 
-    // The key is set per request, not as a default header, because the same HttpClient downloads
-    // the rules file from the CDN, which has no use for it.
+    // These are set per request, not as default headers, because the same HttpClient downloads the
+    // rules file from the CDN. It has no use for them, and a browser would ask it first if it may send
+    // them (a CORS preflight), which it refuses.
     private HttpRequestMessage CreateApiRequest(HttpMethod method, string path)
     {
         var request = new HttpRequestMessage(method, path);
         request.Headers.Add("X-ZEN-API-KEY", environmentToken);
+        request.Headers.Add("X-ZEN-CLIENT-AGENT", clientAgent);
         return request;
     }
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.Versioning;
 using Microsoft.Extensions.Logging;
 
 namespace Zenmanage.Api;
@@ -23,7 +24,14 @@ internal sealed class UsageReportQueue
     private bool closed;
 
     // One handler for every client: with one each, they would wait one after another.
-    static UsageReportQueue() => AppDomain.CurrentDomain.ProcessExit += (_, _) => WaitAtExit();
+    static UsageReportQueue()
+    {
+        // A browser can't block its only thread.
+        if (!OperatingSystem.IsBrowser())
+        {
+            AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+        }
+    }
 
     public UsageReportQueue(ILogger logger) => this.logger = logger;
 
@@ -37,7 +45,11 @@ internal sealed class UsageReportQueue
     /// Waits for the reports of every client, 5 seconds in all. A program that exits without
     /// disposing its clients would otherwise lose its last reports.
     /// </summary>
+    [UnsupportedOSPlatform("browser")]
     internal static void WaitAtExit() => Task.WaitAll(Unfinished.Keys.ToArray(), ExitTimeout);
+
+    [UnsupportedOSPlatform("browser")]
+    private static void OnProcessExit(object? sender, EventArgs arguments) => WaitAtExit();
 
     /// <summary>
     /// Starts <paramref name="send"/> and returns without waiting for it. It runs on the calling
@@ -67,34 +79,42 @@ internal sealed class UsageReportQueue
     /// Takes no more reports and waits up to <paramref name="timeout"/> for those already queued.
     /// Any still unsent after that are abandoned.
     /// </summary>
+    [UnsupportedOSPlatform("browser")]
     public void Close(TimeSpan timeout)
+    {
+        if (!StopTaking().Wait(timeout))
+        {
+            Abandon(timeout);
+        }
+    }
+
+    /// <summary>Like <see cref="Close"/>, without blocking the thread.</summary>
+    public async Task CloseAsync(TimeSpan timeout)
+    {
+        try
+        {
+            await StopTaking().WaitAsync(timeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Abandon(timeout);
+        }
+    }
+
+    /// <summary>Takes no more reports. The task ends once those already queued are sent.</summary>
+    private Task StopTaking()
     {
         lock (gate)
         {
             closed = true;
-        }
-
-        if (!Wait(timeout))
-        {
-            logger.LogWarning("Gave up on unsent usage reports after {Seconds} seconds", timeout.TotalSeconds);
-            abandoned.Cancel();
+            return unsent == 0 ? Task.CompletedTask : drained.Task;
         }
     }
 
-    private bool Wait(TimeSpan timeout)
+    private void Abandon(TimeSpan timeout)
     {
-        Task sent;
-        lock (gate)
-        {
-            if (unsent == 0)
-            {
-                return true;
-            }
-
-            sent = drained.Task;
-        }
-
-        return sent.Wait(timeout);
+        logger.LogWarning("Gave up on unsent usage reports after {Seconds} seconds", timeout.TotalSeconds);
+        abandoned.Cancel();
     }
 
     private async Task SendAsync(string key, Func<CancellationToken, Task> send)

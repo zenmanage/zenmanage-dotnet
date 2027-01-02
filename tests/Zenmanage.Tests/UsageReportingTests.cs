@@ -132,8 +132,39 @@ public sealed class UsageReportingTests
         Assert.Equal(TimeSpan.FromSeconds(10), apiClient.FlushTimeout);
     }
 
+    private static async Task DisposeAsync(ApiClient apiClient, bool isAsync)
+    {
+        if (isAsync)
+        {
+            await apiClient.DisposeAsync();
+        }
+        else
+        {
+            apiClient.Dispose();
+        }
+    }
+
+    /// <summary>The thread of a UI must stay free while the reports are sent.</summary>
     [Fact]
-    public async Task Dispose_WaitsForQueuedReports()
+    public async Task DisposeAsync_DoesNotBlockTheCaller()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var handler = new TestHttpMessageHandler((_, _) => answer.Task);
+        var apiClient = Client(handler);
+        await Flags(apiClient).SingleAsync("missing-flag", true);
+        await ReportsArriveAsync(handler, 1);
+
+        var disposal = apiClient.DisposeAsync().AsTask();
+
+        Assert.False(disposal.IsCompleted);
+        answer.SetResult(new HttpResponseMessage(HttpStatusCode.Accepted));
+        await disposal.WaitAsync(Patience);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispose_WaitsForQueuedReports(bool isAsync)
     {
         var answered = 0;
         var handler = new TestHttpMessageHandler(async (_, cancellationToken) =>
@@ -149,13 +180,15 @@ public sealed class UsageReportingTests
             await flags.SingleAsync("missing-flag", true);
         }
 
-        apiClient.Dispose();
+        await DisposeAsync(apiClient, isAsync);
 
         Assert.Equal(20, answered);
     }
 
-    [Fact]
-    public async Task Dispose_GivesUpOnReportsThatDoNotFinishInTime()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispose_GivesUpOnReportsThatDoNotFinishInTime(bool isAsync)
     {
         var cancelled = new TaskCompletionSource();
         var handler = new TestHttpMessageHandler(async (_, cancellationToken) =>
@@ -171,7 +204,7 @@ public sealed class UsageReportingTests
         await ReportsArriveAsync(handler, 1);
 
         var timer = Stopwatch.StartNew();
-        apiClient.Dispose();
+        await DisposeAsync(apiClient, isAsync);
 
         Assert.True(timer.Elapsed < Patience, $"Dispose took {timer.Elapsed}");
         await cancelled.Task.WaitAsync(Patience);

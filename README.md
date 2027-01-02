@@ -168,6 +168,51 @@ builder.Services.AddSingleton(sp => new Zenmanage.Zenmanage(
         .Build()));
 ```
 
+### Blazor WebAssembly
+
+Use client mode, with a client key. Register one client for the app in `Program.cs`:
+
+```csharp
+using Zenmanage;
+
+builder.Services.AddSingleton(_ => new Zenmanage.Zenmanage(
+    ConfigBuilder.Create()
+        .WithRuntimeEnvironment(RuntimeEnvironment.Client)
+        .WithEnvironmentToken("cli_your_client_key_here")
+        .Build()));
+```
+
+Then inject it into a component with `@inject Zenmanage.Zenmanage Zenmanage`.
+
+The rules are cached in memory, so a page reload fetches them again. To start with the last rules while the API can't be reached, keep them in the browser's storage with a cache of your own:
+
+```csharp
+using Microsoft.JSInterop;
+using Zenmanage.Caching;
+
+public sealed class LocalStorageCache(IJSRuntime js) : IZenmanageCache
+{
+    public async Task<string?> GetAsync(string key, CancellationToken cancellationToken = default)
+        => await js.InvokeAsync<string?>("localStorage.getItem", cancellationToken, key);
+
+    public async Task SetAsync(string key, string value, int ttlSeconds, CancellationToken cancellationToken = default)
+        => await js.InvokeVoidAsync("localStorage.setItem", cancellationToken, key, value);
+
+    public async Task<bool> HasAsync(string key, CancellationToken cancellationToken = default)
+        => await GetAsync(key, cancellationToken) is not null;
+
+    public async Task DeleteAsync(string key, CancellationToken cancellationToken = default)
+        => await js.InvokeVoidAsync("localStorage.removeItem", cancellationToken, key);
+
+    // The SDK doesn't call this, and localStorage.clear would remove what the rest of your app keeps there.
+    public Task ClearAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+```
+
+Pass it to the builder with `.WithCache(new LocalStorageCache(services.GetRequiredService<IJSRuntime>()))`. `CacheBackend.Filesystem` is no use in a browser, because its files are gone after a reload.
+
+Components of a Blazor Server app run on your server, so they use server mode and a server key.
+
 ## Value Types & Cross-Type Coercion
 
 A flag's type is one of `Boolean`, `String`, `Number`, or `Json`. Each has a matching accessor (`AsBool()`, `AsString()`, `AsNumber()`, `AsJson()`), plus `IsEnabled()` for boolean flags specifically.
@@ -278,6 +323,8 @@ Dispose the client when your application is done with it. `Dispose()` waits up t
 ```csharp
 using var zenmanage = new Zenmanage.Zenmanage(config);
 ```
+
+`DisposeAsync()` does the same without blocking the thread. Use it on the UI thread of an app. A browser can't block its only thread, so in Blazor WebAssembly `Dispose()` returns at once and the reports go on in the background.
 
 A program that exits without disposing the client waits up to 5 seconds for them. A process that is killed loses them. Up to 10,000 reports can be waiting at once, and any more are dropped.
 
