@@ -20,7 +20,7 @@ public class ApiClient : IDisposable
 
     // Deliberately not Serialization.JsonOptions: that config sets DictionaryKeyPolicy to
     // snake_case, which would mangle the flag key used as the dictionary key below.
-    private static readonly JsonSerializerOptions DefaultValueHeaderOptions = new();
+    internal static readonly JsonSerializerOptions DefaultValueHeaderOptions = new();
 
     private readonly HttpClient httpClient;
     private readonly bool ownsHttpClient;

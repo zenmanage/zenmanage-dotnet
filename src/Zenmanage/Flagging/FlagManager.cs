@@ -99,20 +99,22 @@ public sealed class FlagManager : IFlagManager
         return flag.ReportingWhenRead(() => apiClient.QueueUsageReport(flag.Key, reportedContext, defaultValue));
     }
 
-    /// <summary>What a report sends, also if the app changes the list or dictionary it uses as a default.</summary>
+    /// <summary>What a report sends, also if the app changes the object it uses as a default.</summary>
     private static object? AsSentNow(object? defaultValue)
     {
-        if (defaultValue is string or not System.Collections.IEnumerable)
+        if (defaultValue is null or string or ValueType)
         {
             return defaultValue;
         }
 
         try
         {
-            return JsonSerializer.SerializeToElement(defaultValue, Serialization.JsonOptions);
+            return JsonSerializer.SerializeToElement(defaultValue, ApiClient.DefaultValueHeaderOptions);
         }
-        catch (Exception exception) when (exception is NotSupportedException or JsonException)
+        catch (Exception)
         {
+            // Can be anything, as this runs the app's code. The report leaves the default out, as the one from
+            // SingleAsync does.
             return defaultValue;
         }
     }

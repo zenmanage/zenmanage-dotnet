@@ -72,18 +72,18 @@ public sealed class LazyUsageReportingTests
     public async Task TheReportIsTheOneSingleAsyncSends()
     {
         var context = new Context("user", "Ada", "u-1", [new Attribute("plan", ["pro"])]);
-        var fallback = new Dictionary<string, object> { ["limit"] = 1 };
+        var fallback = new Dictionary<string, object> { ["MaxItems"] = new Limit { Value = 1 } };
         var flags = Flags().WithContext(context).WithDefaults(DefaultsCollection.FromDictionary(new Dictionary<string, object> { ["text"] = fallback }));
         (await flags.SingleAsync("text")).AsString();
         var flag = await TextAsync(flags);
 
         context.AddAttribute(new Attribute("added", ["later"]));
-        fallback["limit"] = 2;
+        ((Limit)fallback["MaxItems"]).Value = 2;
         flag.AsString();
 
         Assert.Equal(2, api.Reports.Count);
         Assert.Single(api.Reports.Distinct());
-        Assert.Equal("""{"limit":1}""", api.Reports.First().DefaultValue);
+        Assert.Equal("""{"MaxItems":{"Value":1}}""", api.Reports.First().DefaultValue);
     }
 
     [Fact]
@@ -95,6 +95,25 @@ public sealed class LazyUsageReportingTests
         Assert.Equal(5, flag.AsNumber());
 
         Assert.Equal([("limit", null, "5")], api.Reports);
+    }
+
+    [Fact]
+    public async Task ADefaultThatCanNotBeWrittenAsJsonDoesNotFailAllAsync()
+    {
+        static IEnumerable<int> Broken()
+        {
+            yield return 1;
+            throw new InvalidOperationException("broken");
+        }
+
+        var defaults = DefaultsCollection.FromDictionary(new Dictionary<string, object> { ["text"] = Broken() });
+
+        Assert.Single(await Flags().WithDefaults(defaults).AllAsync());
+    }
+
+    private sealed class Limit
+    {
+        public int Value { get; set; }
     }
 
     private FlagManager Flags()
